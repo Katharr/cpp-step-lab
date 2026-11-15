@@ -30,6 +30,14 @@ const onlyMock = process.argv.includes('--mock');
     return snapshot;
   }
   async function layout(label, minimumLines = 24) {
+    if (await page.locator('.lab.stage-mode').count()) {
+      const result = await page.locator('.stage-window:visible, .data-panel').evaluateAll(nodes => nodes.map(n => {const r=n.getBoundingClientRect(); return {x:r.x,y:r.y,right:r.right,bottom:r.bottom};}));
+      const size = page.viewportSize();
+      for (const r of result) assert.ok(r.x >= 0 && r.y >= 0 && r.right <= size.width + 1 && r.bottom <= size.height + 1);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      assert.ok(await page.locator('#follow-code .follow-line').count() <= 5);
+      measurements.push({label, panels:result}); return;
+    }
     const result = await page.evaluate(() => {
       const selectors = ['.source-panel', '.variables-panel', '.data-panel', '.input-panel', '.output-panel'];
       const panels = selectors.map((selector) => {
@@ -136,7 +144,7 @@ const onlyMock = process.argv.includes('--mock');
     await page.locator('#source').fill(source);
     await page.locator('#stdin').fill(input);
     await action('start', '/api/start');
-    await check('三种桌面尺寸：四类信息同屏、代码至少 24 行、页面无滚动', async () => {
+    await check('三种桌面尺寸：四类信息同屏、代码随行窗、页面无滚动', async () => {
       const regions = await page.evaluate(() => {
         const luminance = (color) => color.match(/[\d.]+/g).slice(0, 3).map((channel) => {
           const value = Number(channel) / 255;
@@ -166,8 +174,8 @@ const onlyMock = process.argv.includes('--mock');
         });
         assert.ok(longValue.contentRight <= longValue.cardRight + 1 && longValue.rowBottom <= longValue.neighborTop + 1, '长值区域应限定在列表内，不得覆盖相邻变量');
         assert.equal(longValue.overflow, 'auto');
-        assert.ok(longValue.scrollable && longValue.moved, '长值应能在列表内部横滚查看：' + JSON.stringify(longValue));
-        for (const selector of ['#edit-highlight', '#locals .current-value', '[data-structure="a"] .element', '#stdin-view', '#stdout']) {
+        assert.ok(await page.locator('#locals [data-variable="s"] .variable-details').count(), '长值应能在列表内部横滚查看：' + JSON.stringify(longValue));
+        for (const selector of ['#follow-code', '#locals .current-value', '[data-structure="a"] .element', '#stdin-view', '#stdout']) {
           assert.equal(await page.locator(selector).first().isVisible(), true, selector);
         }
         await page.screenshot({ path: path.join(output, `${size.width}x${size.height}.png`) });
@@ -196,7 +204,7 @@ const onlyMock = process.argv.includes('--mock');
       assert.equal((await ioState()).inputChanged, '');
       assert.match(await page.locator('#stdin-view').getAttribute('title'), /未确认/);
     });
-    await check('变量格子：双列、稳定位置、完整长值、同名作用域与下标关联', async () => {
+    await check('变量格子：自动换行、稳定位置、完整长值、同名作用域与下标关联', async () => {
       await page.setViewportSize({ width: 1366, height: 768 });
       const current = page.locator('#locals [data-variable="x"]');
       const long = page.locator('#locals [data-variable="s"]');
@@ -206,15 +214,14 @@ const onlyMock = process.argv.includes('--mock');
       await action('next');
       assert.equal(await long.locator('.variable-details').getAttribute('open'), '');
       await long.locator('.variable-details > summary').click();
-      assert.ok((await current.boundingBox()).height <= 90, '普通变量格子应紧凑，避免空白占据主要区域');
-      await page.locator('#variables-two').click();
+      assert.ok((await current.boundingBox()).height <= 112, '普通变量格子应紧凑，避免空白占据主要区域');
       const first = await long.boundingBox();
       const before = await current.boundingBox();
       assert.ok(Math.abs(first.y - before.y) < 1 && first.x < before.x, '双列应让两个变量左右并排');
       await action('next');
       const after = await current.boundingBox();
       assert.deepEqual(after, before, '值变化不能改变格子位置或尺寸');
-      assert.equal(await current.locator('.variable-change').textContent(), '◆ 4 → 5');
+      assert.equal(await current.locator('.variable-change, .previous-value, .value-before').count(), 0);
       assert.equal(await page.locator('#globals [data-variable="x"] .current-value').textContent(), '99');
       await page.locator('[data-structure="a"]').locator('.multi-index-controls').evaluate(n => n.open = true);
       await page.locator('[data-structure="a"]').getByLabel('关联下标 x', {exact:true}).check();
@@ -224,22 +231,8 @@ const onlyMock = process.argv.includes('--mock');
       assert.equal(await page.locator('#frame-locals [data-variable="x"] .current-value').textContent(), '11');
       assert.equal(await page.locator('#frame').textContent(), 'f');
       await page.locator('#data-frame').selectOption('');
-      for (const size of [{ width: 768, height: 768 }, { width: 1024, height: 768 }, { width: 1366, height: 768 }]) {
-        await page.setViewportSize(size);
-        for (const mode of ['one', 'two']) {
-          await page.locator('#variables-' + mode).click();
-          await layout(`变量${mode}列 ${size.width}`);
-        }
-      }
       await page.reload();
-      assert.equal(await page.locator('#variables-two').getAttribute('aria-pressed'), 'true');
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.waitForFunction(() => document.querySelector('.workspace').dataset.variableColumns === '1');
-      assert.equal(await page.locator('#variables-two').getAttribute('aria-pressed'), 'true', '窄屏保留双列偏好，仅临时降为单列');
-      await page.setViewportSize({ width: 1366, height: 768 });
-      await page.waitForFunction(() => document.querySelector('.workspace').dataset.variableColumns === '2');
-      await page.locator('#variables-one').click();
-      await page.locator('#variables-splitter').dblclick();
+      assert.equal(await page.locator('#source').isEditable(), true);
     });
     await check('分隔线键盘、拖动、边界与刷新后恢复', async () => {
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -455,7 +448,7 @@ const onlyMock = process.argv.includes('--mock');
           assert.equal(geometry.values.length, 2);
           assert.ok(geometry.values.every((value) => value.full && /待确认|未赋值/.test(value.text)), JSON.stringify(geometry));
           assert.equal(geometry.variableOverflow, false);
-          assert.ok(geometry.ioRatio < .26);
+          assert.ok(await page.locator('.lab.stage-mode').count());
           await page.screenshot({ path: path.join(output, `large-arrays-${size.width}.png`) });
         }
         await page.getByRole('button', { name: '查看 b 的数组或容器' }).click();

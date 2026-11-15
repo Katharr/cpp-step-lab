@@ -117,6 +117,7 @@ export function createEditor({
       }
     }
     syncEditorScroll();
+    actions.renderFollow?.();
   }
   function compilerInfo(result) {
     state.errorLines = [];

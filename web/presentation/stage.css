@@ -1,0 +1,78 @@
+/* 正式演示舞台；准备区仍使用原有课例布局字段。 */
+.follow-panel, .window-size, .window-resize, .stage-window > .panel-head > button { display: none; }
+.lab.stage-mode { grid-template-rows: 48px 42px minmax(0, 1fr) 36px; }
+#stage-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#stage-bar[hidden] { display: none; }
+#stage-bar strong { font-size: 13px; color: var(--muted); margin-right: 4px; white-space: nowrap; }
+#stage-bar button { font-size: 12px; padding: 5px 7px; }
+#stage-bar button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.layout-options { display: flex; gap: 5px; margin-left: auto; }
+.layout-options button { display: flex; gap: 5px; align-items: center; }
+.layout-icon { display: grid; width: 27px; height: 21px; gap: 2px; padding: 2px; border: 1px solid currentColor; border-radius: 3px; }
+.layout-icon i { display: block; background: currentColor; opacity: .55; }
+.icon-A { grid-template-columns: repeat(4, 1fr); align-content: end; }
+.icon-A i { height: 5px; }
+.icon-B { grid-template-columns: 8px; }
+.icon-C { grid-template-columns: 7px 7px; justify-content: space-between; }
+.stage-mode .workspace { position: relative; display: block; overflow: hidden; }
+.stage-mode .state-grid, .stage-mode .inspector, .stage-mode .io-grid { display: contents; }
+.stage-mode .splitter, .stage-mode .source-panel, .stage-mode .variable-columns { display: none; }
+.stage-mode .stage-window { position: absolute; display: flex; overflow: hidden; z-index: 10; box-shadow: 0 3px 14px #152d4815; }
+.stage-mode .stage-window[hidden] { display: none; }
+.stage-mode .data-panel { position: absolute; z-index: 1; }
+.stage-mode .stage-window > .panel-head { flex: 0 0 34px; min-height: 34px; padding: 4px 8px; gap: 5px; flex-wrap: nowrap; cursor: move; touch-action: none; }
+.stage-mode .stage-window > .panel-head h2 { font-size: 13px; }
+.stage-mode .stage-window > .panel-head > button { display: block; padding: 0 5px; }
+.stage-mode .stage-window > .panel-head > .subtle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-mode .window-size { display: inline; margin-left: auto; font-size: 10px; color: var(--muted); white-space: nowrap; }
+.stage-mode .window-resize { display: block; position: absolute; z-index: 2; touch-action: none; }
+.resize-right { right: 0; top: 34px; bottom: 8px; width: 6px; cursor: ew-resize; }
+.resize-bottom { bottom: 0; left: 0; right: 8px; height: 6px; cursor: ns-resize; }
+.resize-corner { right: 0; bottom: 0; width: 13px; height: 13px; cursor: nwse-resize; border-right: 3px solid var(--border); border-bottom: 3px solid var(--border); }
+#follow-code { flex: 1; min-height: 0; margin: 0; padding: 8px 0; overflow: auto; color: var(--code-text); background: var(--code-bg); font: 17px/25px var(--font-mono); tab-size: 4; }
+.follow-line { display: block; width: max-content; min-width: 100%; white-space: pre; }
+.follow-number { display: inline-block; width: 4em; padding-right: 10px; color: var(--code-muted); text-align: right; background: var(--code-gutter); }
+.follow-line.executed { background: var(--code-executed-bg); box-shadow: inset 4px 0 var(--code-executed-mark); }
+.follow-line.current { border-left: 2px solid var(--code-next-text); }
+.follow-panel label { display: flex; align-items: center; gap: 3px; font-size: 11px; white-space: nowrap; }
+.follow-panel select { padding: 1px; font-size: 11px; }
+.full-code.stage-mode .source-panel { display: flex; position: fixed; inset: 110px 8% 65px; z-index: 100000; box-shadow: 0 0 0 100vmax #14263f88; }
+.stage-mode .input-panel textarea, .stage-mode #stdin-view, .stage-mode #stdout { flex: 1 1 0; min-height: 0; overflow: auto; }
+.stage-mode .variable-context { flex-wrap: wrap; flex-shrink: 0; }
+.stage-mode .variables-panel .stack ol { position: static; min-width: 0; max-width: 100%; max-height: 130px; }
+.stage-mode .variables-panel .stack { display: block; }
+.stage-mode .variable-context #frame { max-width: none; }
+.stage-mode .variables-body tbody { grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); align-items: start; }
+.variables-body tr:not(:has(.empty)):not(:has(.structure-link)) { height: 112px; grid-template-rows: minmax(0, 1fr) 25px; }
+.variables-body td.value-cell { grid-row: 1; min-height: 0; padding: 0; overflow: auto; white-space: normal; }
+.variables-body td:has(.variable-type) { grid-row: 2; justify-content: center; align-items: center; font-size: 13px; }
+.variables-body .variable-type { display: none; }
+.variables-body .current-value { max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 26px; }
+.variables-body .value-cell { text-align: center; }
+.variables-body tr:has(.structure-link) { height: auto; }
+.variables-body tr:has(.structure-link) td { grid-row: auto; }
+.variables-body tr:has(.structure-link) td:has(.variable-type) { order: -1; }
+.variables-body .variable-details pre { max-height: 120px; overflow: auto; }
+.stage-mode .variables-body { scrollbar-gutter: auto; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 1100px) {
+ #stage-bar { gap: 3px; } #stage-bar strong { display: none; } #stage-bar button { font-size: 11px; padding: 4px; }
+}
+@media (max-width: 699px) {
+ html, body { overflow-y: auto; height: auto; }
+ .lab, .lab.stage-mode { height: auto; min-height: 100dvh; display: flex; flex-direction: column; }
+ .toolbar { min-height: 44px; flex-wrap: wrap; height: auto; }
+ #stage-bar { flex-wrap: wrap; }
+ .layout-options { margin-left: 0; }
+ .workspace, .stage-mode .workspace { overflow: visible; display: flex; flex-direction: column; gap: 10px; }
+ .workspace .state-grid, .workspace .inspector, .workspace .io-grid { display: contents; }
+ .workspace .panel, .stage-mode .workspace .stage-window, .stage-mode .workspace .data-panel { position: relative; inset: auto !important; width: 100% !important; height: 280px !important; flex: none; }
+ .workspace .source-panel { height: 400px !important; }
+ .workspace .splitter { display: none; }
+ .stage-mode .data-panel { order: -1; height: 400px !important; }
+ .stage-mode .stage-window[hidden] { display: none; }
+ .stage-mode .window-resize { display: none; }
+ .full-code.stage-mode .workspace .source-panel { position: fixed; inset: 70px 3% 45px !important; width: 94% !important; height: auto !important; }
+ .history-bar { position: sticky; bottom: 0; min-height: 36px; background: var(--surface); z-index: 10000; }
+ .history-bar .state-legend { display: none; }
+}

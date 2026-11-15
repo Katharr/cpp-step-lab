@@ -29,6 +29,7 @@ const results = [];
     const snapshot = await (await response).json();
     await page.waitForFunction(() => !/正在编译|正在执行|正在停止/.test(document.querySelector('#status').textContent));
     await highlight(snapshot);
+    if (id === 'stop' && await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     return snapshot;
   }
   async function reveal(id) {
@@ -43,12 +44,14 @@ const results = [];
   async function finish(snapshot) {
     for (let i = 0; i < 90 && snapshot.status === 'paused'; i++) snapshot = await action('next');
     assert.equal(snapshot.status, 'completed', JSON.stringify(snapshot));
+    if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     return snapshot;
   }
   async function setCode(source, input = '') {
     if (await page.locator('#stop').isEnabled()) await action('stop');
     if (await page.locator('#dismiss-notice').isVisible()) await page.locator('#dismiss-notice').click();
 
+    if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     await page.locator('#source').fill(source);
     await page.locator('#stdin').fill(input);
   }
@@ -108,7 +111,7 @@ const results = [];
       assert.notEqual(snapshot.runId, original);
       for (let i = 0; i < 4; i++) snapshot = await action('next');
       assert.equal(await page.locator('[data-variable="x"] .current-value').textContent(), '2');
-      assert.equal(await page.locator('[data-variable="x"] .previous-value').textContent(), '9007199254740993');
+      assert.equal(await page.locator('[data-variable="x"] .previous-value').count(), 0);
       assert.equal(await page.locator('[data-variable="x"]').getAttribute('class'), 'changed');
       await page.screenshot({ path: path.join(output, '02-swap.png'), fullPage: true });
       await finish(snapshot);
@@ -134,6 +137,7 @@ const results = [];
       assert.equal(await page.locator('#edit-highlight .executed').count(), 0, '尚未执行时不虚构刚执行行');
       const initialLine = snapshot.line;
       const original = await page.locator('#source').inputValue();
+      await page.locator('#full-code').click();
       await page.locator('#source').focus();
       await page.keyboard.press('Control+A');
       await page.keyboard.type('cannot modify');
@@ -153,6 +157,7 @@ const results = [];
       assert.ok(horizontal.scroll > 500, '长行应产生真实横向滚动');
       assert.ok(horizontal.left <= horizontal.areaLeft && horizontal.right >= horizontal.areaRight - 10, '横向滚动后短执行行的主底色仍覆盖可见宽度');
       await page.locator('#source').evaluate((source) => { source.scrollLeft = 0; source.dispatchEvent(new Event('scroll')); });
+      await page.locator('#close-full-code').click();
       const firstExecuted = await page.locator('#edit-highlight .executed').getAttribute('data-line');
       snapshot = await action('next');
       assert.equal(await page.locator('[data-variable="x"] .current-value').textContent(), '2');
@@ -347,7 +352,7 @@ const results = [];
       await page.locator('#start').click();
       await page.waitForFunction(() => !document.querySelector('#start').disabled);
       assert.match(await page.locator('#notice').textContent(), /start\.bat/);
-      assert.equal(await page.locator('#source').isVisible(), true);
+      assert.equal(await page.locator('#follow-code').isVisible(), true);
       assert.equal(await page.locator('#edit-highlight').isVisible(), true);
     });
     assert.deepEqual(errors, []);

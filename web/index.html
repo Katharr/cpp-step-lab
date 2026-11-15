@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="features/io/io.css">
   <link rel="stylesheet" href="features/history/history.css">
   <link rel="stylesheet" href="features/data/access.css">
+  <link rel="stylesheet" href="presentation/stage.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -51,9 +52,9 @@
             <div class="panel-head"><h2 id="variables-title">变量</h2><div class="variable-columns" role="group" aria-label="每行变量数量"><button id="variables-one" type="button" aria-pressed="true">单列</button><button id="variables-two" type="button" aria-pressed="false">双列</button></div></div>
             <div class="variable-context"><span id="frame">—</span><details class="stack"><summary>调用栈 <span id="frame-count">0 层</span></summary><ol id="frames"></ol></details></div>
             <div class="variables-body">
-              <section class="locals-section"><h3>当前调用</h3><div class="variable-scroll"><table><thead><tr><th>变量</th><th>值</th><th>上一步</th></tr></thead><tbody id="locals"><tr><td colspan="3" class="empty">—</td></tr></tbody></table></div></section>
-              <section id="frame-variables" hidden><h3>所选调用帧</h3><div class="variable-scroll"><table><thead><tr><th>变量</th><th>值</th><th>上一步</th></tr></thead><tbody id="frame-locals"></tbody></table></div></section>
-              <section id="globals-section"><h3>全局</h3><div class="variable-scroll"><table><thead><tr><th>变量</th><th>值</th><th>上一步</th></tr></thead><tbody id="globals"><tr><td colspan="3" class="empty">—</td></tr></tbody></table></div></section>
+              <section class="locals-section"><h3>当前调用</h3><div class="variable-scroll"><table><thead><tr><th>变量</th><th>值</th></tr></thead><tbody id="locals"><tr><td colspan="3" class="empty">—</td></tr></tbody></table></div></section>
+              <section id="frame-variables" hidden><h3>所选调用帧</h3><div class="variable-scroll"><table><thead><tr><th>变量</th><th>值</th></tr></thead><tbody id="frame-locals"></tbody></table></div></section>
+              <section id="globals-section"><h3>全局</h3><div class="variable-scroll"><table><thead><tr><th>变量</th><th>值</th></tr></thead><tbody id="globals"><tr><td colspan="3" class="empty">—</td></tr></tbody></table></div></section>
             </div>
           </section>
           <div id="variables-splitter" class="splitter vertical-splitter" role="separator" aria-label="调整变量区域宽度" aria-orientation="vertical" tabindex="0"></div>

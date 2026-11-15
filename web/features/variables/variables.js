@@ -61,18 +61,7 @@ export function createVariables({
         note.setAttribute('aria-label', variable.note);
         current.append(note);
       }
-      const before = document.createElement('td');
-      before.className = 'previous-value';
-      before.textContent = actions.valueText(old.get(variable.id));
       const footer = node('div', undefined, 'variable-footer');
-      if (highlighted && prior && ['ok', 'unavailable', 'uninitialized'].includes(prior.state) && !(variable.data && prior.state === 'ok' && prior.data?.total === variable.data.total)) {
-        const change = document.createElement('span');
-        change.className = 'value-before';
-        change.textContent = (prior.data && prior.state === 'ok' ? `${prior.data.total} 项` : before.textContent) + ' → ';
-        const detail = node('div', undefined, 'variable-change');
-        detail.append(node('span', '◆ ', 'change-marker'), change, document.createTextNode(displayValue));
-        footer.append(detail);
-      }
       if (!variable.data) {
         footer.append(node('div', undefined, 'variable-binding'));
       }
@@ -85,7 +74,7 @@ export function createVariables({
           current.append(details);
         }
       }
-      row.append(name, current, before);
+      row.append(current, name);
       fragment.append(row);
     }
     if (!items.length) {

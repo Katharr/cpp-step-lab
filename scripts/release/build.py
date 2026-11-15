@@ -71,6 +71,8 @@ APPLICATION_FILES = (
     'web/features/variables/variables.js',
     'web/index.html',
     'web/presentation/layout.js',
+    'web/presentation/stage.js',
+    'web/presentation/stage.css',
     'web/presentation/motion.js',
     'web/presentation/theme.js',
     'web/shared/dom.js',

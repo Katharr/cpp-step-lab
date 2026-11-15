@@ -160,7 +160,7 @@ const errors = [];
         for (const [name, before, value] of [['n', '待确认', '3'], ['q', '未赋值', '4']]) {
           assert.equal(await row(name).locator('.current-value').textContent(), value);
           assert.match(await row(name).getAttribute('class'), /changed/);
-          assert.equal(await row(name).locator('.value-before').textContent(), before + ' → ');
+          assert.equal(await row(name).locator('.value-before').count(), 0);
         }
         assert.deepEqual((await page.evaluate(() => window.__stateFeedback)).sort(), ['n', 'q']);
         const feedback = await page.evaluate(() => window.__stateFeedback.length);
@@ -174,7 +174,7 @@ const errors = [];
         assert.doesNotMatch(await row('n').getAttribute('class') || '', /changed/);
         const animations = await page.evaluate(() => window.__stateFeedback.length);
         await page.locator('#history-prev').click();
-        assert.equal(await row('n').locator('.value-before').textContent(), '待确认 → ');
+        assert.equal(await row('n').locator('.value-before').count(), 0);
         await page.locator('#history-prev').click();
         assert.equal(await row('q').locator('.current-value').textContent(), '未赋值');
         assert.equal(await page.evaluate(() => window.__stateFeedback.length), animations, '历史回看只还原高亮，不重播动效');

@@ -9,6 +9,7 @@ import { createData } from './features/data/data.js';
 import { createIO } from './features/io/io.js';
 import { createHistory } from './features/history/history.js';
 import { createLessons } from './features/lessons/lessons.js';
+import { createStage } from './presentation/stage.js';
 import { createLayout } from './presentation/layout.js';
 import { createTheme } from './presentation/theme.js';
 import { createMotion } from './presentation/motion.js';
@@ -17,7 +18,7 @@ import { createRenderer } from './core/render.js';
 const state = createState();
 const client = createApi();
 const actions = {};
-for (const create of [createExecution, createEditor, createVariables, createData, createIO, createHistory, createLessons, createLayout, createTheme, createMotion, createValueFormat, createRenderer]) Object.assign(actions, create({
+for (const create of [createExecution, createEditor, createVariables, createData, createIO, createHistory, createLessons, createLayout, createStage, createTheme, createMotion, createValueFormat, createRenderer]) Object.assign(actions, create({
   state,
   actions,
   client
@@ -112,6 +113,7 @@ setInterval(() => {
 actions.setupCodeTheme();
 actions.setupMotion();
 actions.setupLayout();
+actions.setupStage();
 new ResizeObserver(actions.syncEditorScroll).observe($('source').parentElement);
 actions.controls();
 await actions.setupExamples();
