@@ -47,12 +47,8 @@ export function createData({
     }
     return result;
   }
-  function renderData({ animate = false } = {}) {
+  function renderData() {
     const container = $('data-views');
-    const oldMarkerPositions = new Map([...container.querySelectorAll('.index-pointer')].map(mark => [mark.closest('.data-card').dataset.variableId + ':' + mark.dataset.indexId, mark.getBoundingClientRect()]));
-    const stepKey = state.snapshot ? `${state.snapshot.runId}:${state.snapshot.step}` : '';
-    const animateIndices = animate && container.dataset.indexStep && container.dataset.indexStep !== stepKey && state.historyIndex === state.history.length - 1 && state.previous?.step === state.snapshot?.step - 1;
-    container.dataset.indexStep = stepKey;
     const active = document.activeElement;
     const activeCard = active?.closest('.data-card');
     const focus = activeCard && container.contains(activeCard) ? {
@@ -98,14 +94,7 @@ export function createData({
     for (const card of container.querySelectorAll('.data-card[data-kind="array"]')) {
       const variable = views.find(item => item.id === card.dataset.variableId);
       drawMarkers(card, variable, markerValues(state.snapshot, state.dataSettings.get(variable.id)), offset => changeWindow(variable.id, offset, variable.data.limit, { locate: true }));
-      if (animateIndices && document.documentElement.dataset.motion === 'standard') {
-        for (const mark of card.querySelectorAll('.index-pointer')) {
-          const old = oldMarkerPositions.get(variable.id + ':' + mark.dataset.indexId);
-          if (!old) continue;
-          const rect = mark.getBoundingClientRect();
-          mark.animate([{ transform: `translate(${old.left - rect.left}px,${old.top - rect.top}px)` }, { transform: 'translate(0,0)' }], { duration: 250, easing: 'ease-out' });
-        }
-      }
+      // 下标直接显示当前位置；滚动恢复前的坐标不能用于位移动画，否则原地也会抖动。
     }
     for (const row of document.querySelectorAll('.variables-body [data-variable-id]')) {
       const linked = views.some(variable => variable.data.kind === 'array' && state.dataSettings.get(variable.id)?.axes.includes(row.dataset.variableId));
