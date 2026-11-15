@@ -6,7 +6,7 @@ export function createStage({ state, actions }) {
   const workspace = document.querySelector('.workspace');
   const names = { code: '代码', variables: '变量', input: '输入', output: '输出' };
   const windows = new Map();
-  const layouts = new Map();
+  let settings = null;
   let selected = 'A';
   let active = false;
   let exitedRun = null;
@@ -36,8 +36,8 @@ export function createStage({ state, actions }) {
       C: { windows: C, fill: false, data: box(code + gap, 0, w - code - side - 2 * gap, h) } };
   }
   function current() {
-    if (!layouts.has(selected)) layouts.set(selected, defaults()[selected]);
-    return layouts.get(selected);
+    settings ??= defaults()[selected];
+    return settings;
   }
   function geometry(element, box) {
     for (const [property, value] of Object.entries({ left: box.x, top: box.y, width: box.width, height: box.height })) element.style[property] = `${value}px`;
@@ -145,18 +145,29 @@ export function createStage({ state, actions }) {
     if (state.starting || state.stopping || state.uncertain) return;
     if (state.liveSnapshot?.status === 'paused') await actions.stop();
     if (state.uncertain || state.liveSnapshot?.status === 'paused' || state.stopping) return;
-    exitedRun = state.snapshot?.runId; active = false; setFullCode(false);
+    leaveStage(state.snapshot?.runId);
+    actions.controls();
+  }
+  function leaveStage(runId = null) {
+    const wasActive = active;
+    exitedRun = runId;
+    active = false;
+    settings = null;
+    setFullCode(false);
     lab.classList.remove('stage-mode'); $('stage-bar').hidden = true;
     for (const element of windows.values()) { element.hidden = false; element.removeAttribute('style'); }
     document.querySelector('.data-panel').removeAttribute('style');
-    actions.controls();
+    if (wasActive) actions.renderInput();
   }
   function syncStage() {
     const snapshot = state.snapshot;
     if (!snapshot) {
-      active = false; lab.classList.remove('stage-mode'); setFullCode(false); $('stage-bar').hidden = true;
-      for (const element of windows.values()) { element.hidden = false; element.removeAttribute('style'); }
-      document.querySelector('.data-panel').removeAttribute('style');
+      leaveStage();
+      return;
+    }
+    // 只有真实停止已确认才返回编辑；请求在途或失败时继续遵守执行锁。
+    if (state.liveSnapshot?.status === 'stopped' && !state.stopping && !state.uncertain) {
+      leaveStage(snapshot.runId);
       return;
     }
     if (!active && snapshot.runId && snapshot.runId !== exitedRun && !['compile_error', 'idle'].includes(snapshot.status)) {
@@ -177,8 +188,8 @@ export function createStage({ state, actions }) {
     workspace.append(code);
     for (const [id, selector] of Object.entries({code:'.follow-panel', variables:'.variables-panel', input:'.input-panel', output:'.output-panel'})) wireWindow(id, document.querySelector(selector));
     for (const id of Object.keys(names)) $(`show-${id}`).addEventListener('click', () => { current().windows[id].visible = !current().windows[id].visible; windows.get(id).style.zIndex = ++top; paint(); });
-    for (const id of ['A','B','C']) $(`layout-${id}`).addEventListener('click', () => { selected = id; paint(); });
-    $('stage-reset').addEventListener('click', () => { layouts.set(selected, defaults()[selected]); paint(); });
+    for (const id of ['A','B','C']) $(`layout-${id}`).addEventListener('click', () => { selected = id; settings = defaults()[selected]; paint(); });
+    $('stage-reset').addEventListener('click', () => { settings = defaults()[selected]; paint(); });
     $('stage-fill').addEventListener('click', () => { current().fill = !current().fill; paint(); });
     $('full-code').addEventListener('click', () => setFullCode(true));
     $('end-stage').addEventListener('click', returnToEditor);
@@ -186,7 +197,7 @@ export function createStage({ state, actions }) {
     const close = document.createElement('button'); close.id = 'close-full-code'; close.type = 'button'; close.textContent = '关闭完整代码'; close.hidden = true;
     document.querySelector('.source-panel .panel-head').append(close); close.addEventListener('click', () => setFullCode(false));
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && fullCode) setFullCode(false); });
-    window.addEventListener('resize', () => { layouts.clear(); if (active) paint(); });
+    window.addEventListener('resize', () => { settings = null; if (active) paint(); });
   }
   return { setupStage, syncStage, renderFollow };
 }

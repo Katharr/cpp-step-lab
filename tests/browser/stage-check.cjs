@@ -46,12 +46,17 @@ const output = path.join(__dirname, '../../验收输出/browser/stage');
    }
   }
   await page.locator('#layout-A').click();
+  const defaultCode=await rect('.follow-panel');
   const before=commands;
   const head=page.locator('.follow-panel .panel-head'); await head.focus(); await head.press('ArrowUp'); await head.press('Shift+ArrowRight');
   const moved=await rect('.follow-panel');
   await page.locator('[aria-label="最小化代码"]').click(); assert.equal(await page.locator('.follow-panel').isVisible(),false);
-  await page.locator('#layout-B').click();await page.locator('#layout-A').click();assert.equal(await page.locator('.follow-panel').isVisible(),false);
-  await page.locator('#show-code').click(); assert.deepEqual(await rect('.follow-panel'),moved);
+  await page.locator('#stage-fill').click();
+  await page.locator('#layout-B').click();await page.locator('#layout-A').click();
+  assert.equal(await page.locator('#stage-fill').getAttribute('aria-pressed'),'false');assert.equal(await page.locator('.follow-panel').isVisible(),true);
+  assert.deepEqual(await rect('.follow-panel'),defaultCode,'切回布局恢复默认位置与大小');
+  await head.focus(); await head.press('ArrowUp'); await head.press('Shift+ArrowRight');
+  assert.deepEqual(await rect('.follow-panel'),moved);
   await page.locator('#stage-fill').click(); await page.locator('#stage-fill').click();
   await page.locator('#full-code').click(); assert.equal(await page.locator('#source').isEditable(),false);await page.locator('#close-full-code').click();
   assert.equal(commands,before,'布局与完整代码不请求执行或数组采集');
@@ -70,13 +75,17 @@ const output = path.join(__dirname, '../../验收输出/browser/stage');
   for(let i=0;i<states.length;i++) {await history(i+1);const x=states[i].variables.find(v=>v.name==='x'&&v.visible);if(x?.state==='ok') assert.equal(await page.locator('#locals [data-variable="x"] .current-value').textContent(),x.value);}
   assert.equal(await page.locator('#locals .previous-value, #locals .value-before, #locals .variable-change').count(),0);
   await page.locator('#stage-reset').click();await geometry();
-  await head.focus(); await head.press('ArrowUp'); const remembered=await rect('.follow-panel');
+  await head.focus(); await head.press('ArrowUp');
   await page.locator('#end-stage').click(); if(await page.locator('#history-latest').isEnabled()) await page.locator('#history-latest').click();
   assert.equal(await page.locator('#source').isEditable(),true);
-  await action('start','/api/start'); assert.deepEqual(await rect('.follow-panel'),remembered,'同页重新运行保留布局编排'); await page.locator('#end-stage').click();
+  await action('start','/api/start'); assert.deepEqual(await rect('.follow-panel'),defaultCode,'重新运行采用默认编排'); await action('stop');
   await page.waitForFunction(()=>!document.querySelector('.lab').classList.contains('stage-mode'));
   assert.match(await page.locator('#status').textContent(),/停止/);
-  console.log('通过：三布局、键盘几何、最小化恢复、记忆、完整代码、真实 I/O 与历史、终态和结束停止');
+  assert.equal(await page.locator('#source').isVisible(),true);
+  assert.equal(await page.locator('#source').isEditable(),true,'停止后自动恢复编辑');
+  assert.equal(await page.locator('#stdin').isVisible(),true,'停止后立即恢复输入编辑');
+  assert.equal(await page.locator('#stdin').isEditable(),true);
+  console.log('通过：三布局、键盘几何、最小化恢复、切换重置、完整代码、真实 I/O 与历史、终态和结束停止');
   // 固定快照补足真实小课例不易制造的长值、密集变量与多行区间。
   await page.route('**/api/**', async route => {
    const endpoint=new URL(route.request().url()).pathname;

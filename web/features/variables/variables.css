@@ -89,3 +89,7 @@ th, td { padding: 5px; }
 .current-value[data-value-state='uninitialized'], .current-value[data-value-state='read_error'] { color: var(--state-error); background: var(--state-error-soft); border: 1px solid var(--state-error); border-radius: 4px; padding: 0 5px; font-size: 14px; font-weight: 600; }
 .current-value[data-value-state='unavailable'] .structure-link { color: var(--muted); }
 .current-value[data-value-state='uninitialized'] .structure-link, .current-value[data-value-state='read_error'] .structure-link { color: var(--state-error); }
+
+/* 单格保留滚轮、触控与完整值浏览，但不绘制细碎滚动条。 */
+.variables-body .value-cell, .variables-body td:has(.variable-type), .variable-details pre { scrollbar-width: none; }
+.variables-body .value-cell::-webkit-scrollbar, .variables-body td:has(.variable-type)::-webkit-scrollbar, .variable-details pre::-webkit-scrollbar { display: none; }

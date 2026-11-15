@@ -42,6 +42,8 @@ const output = path.join(__dirname, '../../验收输出/browser/variable-density
     await page.screenshot({ path: path.join(output, 'density-A.png') });
     console.log('A 默认变量窗完整可见变量数：' + visible);
     assert.ok(visible >= 6, '1366×768 的默认 A 变量窗至少完整显示六个变量');
+    const scrollbar = await page.locator('#locals .value-cell').first().evaluate(cell => getComputedStyle(cell).scrollbarWidth);
+    assert.equal(scrollbar,'none','变量格子不显示滚动条');
     await action('next'); assert.equal((await order())[0], 'v5');
     await action('next'); assert.deepEqual((await order()).slice(0, 2), ['v2', 'v5']);
     await action('next'); assert.deepEqual((await order()).slice(0, 2), ['v2', 'v5'], '未修改时保留最近修改顺序');
