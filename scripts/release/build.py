@@ -16,6 +16,7 @@ APPLICATION_FILES = (
     'start.bat',
     'stop.bat',
     'launch.ps1',
+    'scripts/setup-env.ps1',
     'launch.py',
     'VERSION',
     'requirements.txt',

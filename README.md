@@ -24,44 +24,42 @@
 
 ## 快速开始：从源码运行
 
-Git 仓库不包含 Python、GCC/GDB、虚拟环境或离线二进制包。首次运行需要先准备下面的环境。
+Git 仓库不包含 Python、GCC/GDB、虚拟环境或离线二进制包。启动器会检测现有环境，缺失时提供在线安装。
 
-### 1. 准备环境
+### 1. 获取并启动
 
 - Windows x64。
-- Python 3.10 或以上，推荐 Python 3.14。
-- 带 Python 支持的 GCC/GDB 工具链，推荐 MSYS2 UCRT64。
+- Python 3.10 或以上的 x64 版本；可复用本机安装。
+- 带 Python 支持的 GCC/GDB 工具链，优先复用项目 runtime、MSYS2 UCRT64 或 PATH 中的工具。
 - 浏览器，推荐本机 Microsoft Edge。
-
-如果使用 MSYS2，在 **UCRT64 终端**安装编译和调试工具：
-
-```sh
-pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gdb
-```
-
-启动器优先查找项目内的 `runtime/ucrt64`，其次查找 `C:/msys64/ucrt64`，最后检查 PATH。GDB 必须支持内置 Python；安装完整工具链后可用下面的环境检查命令确认。
-
-### 2. 获取项目并安装依赖
 
 在 PowerShell 中执行：
 
 ```powershell
 git clone https://github.com/Katharr/cpp-step-lab.git
 cd cpp-step-lab
-python -m venv .venv
-& ./.venv/Scripts/python.exe -m pip install -r requirements.txt
-```
-
-Python 环境统一放在根目录 `.venv`，依赖版本由 `requirements.txt` 锁定，无需激活虚拟环境。
-
-### 3. 检查并启动
-
-```powershell
-.\start.bat --check
 .\start.bat
 ```
 
-也可以直接双击 `start.bat`。启动器会检查环境、启动本机服务并自动打开实验台网页。默认地址为 `http://127.0.0.1:8765/`，请保持启动窗口开启。
+也可以直接双击 `start.bat`。环境完整时无需联网；缺少组件时会说明安装内容，输入 `y` 继续，直接回车取消。首次安装请保持网络连接。
+
+### 2. 自动准备环境
+
+启动器优先使用包内 `runtime/python`，其次使用项目 `.venv`。源码缺少 `.venv` 时，从 PATH、Python Launcher 和注册表检测本机 Python 3.10+ x64，并创建根目录 `.venv`。仅复用虚拟环境采用 `Scripts` 布局的标准 Windows Python，跳过 MSYS2 等使用 `bin` 布局的 Python。依赖版本由 `requirements.txt` 锁定，优先从 `wheelhouse` 安装，不匹配时通过 pip 在线下载。
+
+未找到可用 Python 或 GCC/GDB 时，通过 Windows 的 `winget` 安装 Python 3.12 或 MSYS2，再使用 MSYS2 的 `pacman` 安装 UCRT64 GCC/GDB。安装工具前会完整更新所选 MSYS2，请先关闭该环境中的程序；系统可能显示安装授权窗口。不会覆盖无法运行的现有 `.venv`，需先自行改名备份。没有 winget 时会给出微软应用安装程序和官方手动下载地址。
+
+自定义安装的 MSYS2 可将 `ucrt64/bin` 加入 PATH。GDB 必须支持内置 Python；启动前还会进行真实编译运行自检。安装失败时退出，不启动服务，修复网络或权限后可重新运行。
+
+### 3. 只检查或无人值守安装
+
+```powershell
+.\start.bat --check
+# 已同意安装软件及下载源协议时，自动安装缺失组件并启动
+.\start.bat --install
+```
+
+`--check` 只检查，不下载、不创建 `.venv`，不能与 `--install` 同时使用。`stop.bat` 也不会触发安装。启动器启动本机服务并自动打开网页，默认地址为 `http://127.0.0.1:8765/`，请保持启动窗口开启。
 
 默认端口被其它程序占用时，启动器会自动从下一个端口继续寻找空闲端口，并打开启动窗口给出的实际地址。
 

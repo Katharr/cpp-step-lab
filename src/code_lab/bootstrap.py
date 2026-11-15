@@ -38,7 +38,7 @@ def configure():
     # 不继承其它 Python 环境，也不修改系统 PATH。
     os.environ.pop("PYTHONHOME", None)
     os.environ.pop("PYTHONPATH", None)
-    tool = ROOT / "runtime/ucrt64/bin"
+    tool = Path(os.environ["CODE_LAB_TOOL_BIN"]) if os.environ.get("CODE_LAB_TOOL_BIN") else ROOT / "runtime/ucrt64/bin"
     if not tool.exists():
         tool = Path("C:/msys64/ucrt64/bin")
     if tool.exists():
@@ -76,7 +76,7 @@ def check():
                                f'离线安装："{sys.executable}" -m pip install --no-index --find-links "{ROOT / "wheelhouse"}" -r "{ROOT / "requirements.txt"}"')
     report = {"app": "code-lab", "version": VERSION, "python": sys.version.split()[0]}
     for name in ("g++", "gdb"):
-        executable = os.environ.get("CXX") if name == "g++" else shutil.which(name)
+        executable = (os.environ.get("CXX") or shutil.which(name)) if name == "g++" else shutil.which(name)
         if not executable:
             raise RuntimeError("缺少 GCC/GDB。请在 MSYS2 UCRT64 终端执行：\n"
                                "pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gdb\n"
