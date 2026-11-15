@@ -42,7 +42,7 @@
 .stage-mode .variables-panel .stack ol { position: static; min-width: 0; max-width: 100%; max-height: 130px; }
 .stage-mode .variables-panel .stack { display: block; }
 .stage-mode .variable-context #frame { max-width: none; }
-.stage-mode .workspace .variables-body tbody { grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); align-items: start; }
+.stage-mode .workspace .variables-body tbody { grid-template-columns: repeat(auto-fit, minmax(min(100%, 68px), 1fr)); align-items: start; }
 .variables-body tr:not(:has(.empty)):not(:has(.structure-link)) { height: 112px; grid-template-rows: minmax(0, 1fr) 25px; }
 .variables-body td.value-cell { grid-row: 1; min-height: 0; padding: 0; overflow: auto; white-space: normal; }
 .variables-body td:has(.variable-type) { grid-row: 2; justify-content: center; align-items: center; font-size: 13px; }
@@ -84,3 +84,20 @@
 @container (max-width: 220px) {
  .follow-panel .panel-head label { display: none; }
 }
+
+/* 舞台变量窗优先利用有限高度；长值在单格内浏览。 */
+.stage-mode .variables-panel .variable-context { min-height: 20px; padding: 2px 6px 0; }
+.stage-mode .variables-body { padding: 4px; gap: 6px; }
+.stage-mode .variables-body tbody { gap: 4px; }
+.stage-mode .variables-body h3 { margin: 0 0 3px; line-height: 16px; }
+.stage-mode .variables-body #globals-section { padding-top: 4px; }
+.stage-mode .variables-body tr:not(:has(.empty)):not(:has(.structure-link)) { height: 54px; padding: 3px; grid-template-rows: minmax(0, 1fr) 16px; }
+.stage-mode .variables-body td.value-cell { display: block; }
+.stage-mode .variables-body td:has(.variable-type) { display: flex; font-size: 12px; line-height: 16px; overflow: auto; white-space: nowrap; justify-content: safe center; }
+.stage-mode .variables-body .current-value { font-size: 22px; line-height: 26px; }
+.stage-mode .variables-body .current-value.long-value { font-size: 16px; line-height: 19px; }
+.stage-mode .variables-body .current-value[data-value-state]:not([data-value-state='ok']) { font-size: 13px; line-height: 20px; }
+.stage-mode .variables-body .variable-footer:not(:has(.variable-binding:not(:empty))) { display: none; }
+.stage-mode .variables-body tr:has(.structure-link) { padding: 2px 4px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.stage-mode .variables-body tr:has(.structure-link) .current-value { font-size: 12px; line-height: 18px; }
+.stage-mode .variables-body tr:has(.structure-link) td:has(.variable-type) { justify-content: start; }

@@ -3,12 +3,30 @@ export function createVariables({
   state,
   actions
 }) {
+  let rankedSnapshot = null;
+  let lastChanges = new Map();
+  function recentChanges() {
+    if (rankedSnapshot === state.snapshot) return lastChanges;
+    rankedSnapshot = state.snapshot;
+    lastChanges = new Map();
+    // 排序依据所选暂停点之前的可靠差异；回看不能混入未来修改。
+    const snapshots = state.history.length ? state.history.slice(0, state.historyIndex + 1) : [state.snapshot];
+    for (const snapshot of snapshots) {
+      if (snapshot?.runId !== state.snapshot?.runId) continue;
+      for (const variable of snapshot?.variables || []) {
+        if (!variable.data && variable.state === 'ok' && variable.changed) lastChanges.set(variable.id, snapshot.step);
+      }
+    }
+    return lastChanges;
+  }
   function variables(target, items, emptyText) {
     const fragment = document.createDocumentFragment();
     const expanded = new Set([...$(target).querySelectorAll('tr:has(.variable-details[open])')].map(row => row.dataset.variableId));
     const old = new Map((state.previous?.variables || []).map(v => [v.id, v]));
-    // 数组只保留定位入口，放在本分组末尾；普通变量维持快照顺序。
-    for (const variable of [...items.filter(item => !item.data), ...items.filter(item => item.data)]) {
+    const changes = recentChanges();
+    // 只在组内按最近修改排序；同一步及从未修改的变量沿用快照顺序。
+    const scalars = items.filter(item => !item.data).sort((a, b) => (changes.get(b.id) ?? -1) - (changes.get(a.id) ?? -1));
+    for (const variable of [...scalars, ...items.filter(item => item.data)]) {
       const row = document.createElement('tr');
       row.dataset.variable = variable.name;
       row.dataset.variableId = variable.id;
@@ -27,6 +45,7 @@ export function createVariables({
       current.className = 'value-cell';
       const value = document.createElement('span');
       value.className = 'current-value';
+      if (actions.valueText(variable).length > 10) value.classList.add('long-value');
       value.dataset.valueState = actions.valueState(variable);
       value.textContent = actions.valueText(variable);
       if (variable.data) {

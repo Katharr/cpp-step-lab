@@ -222,7 +222,7 @@ const onlyMock = process.argv.includes('--mock');
       assert.ok((await current.boundingBox()).height <= 112, '普通变量格子应紧凑，避免空白占据主要区域');
       const first = await long.boundingBox();
       const before = await current.boundingBox();
-      assert.ok(Math.abs(first.y - before.y) < 1 && first.x < before.x, '双列应让两个变量左右并排');
+      assert.ok(Math.abs(first.y - before.y) < 1 && first.x > before.x, '最近修改的 x 应排在长值变量前面');
       await action('next');
       const after = await current.boundingBox();
       assert.deepEqual(after, before, '值变化不能改变格子位置或尺寸');
