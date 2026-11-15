@@ -122,7 +122,8 @@ export function createStage({ state, actions }) {
     const view = $('follow-code'); view.replaceChildren();
     if (!anchor || (!last && state.snapshot?.frames?.[0]?.user === false)) { view.textContent = '当前位置没有可用的用户源码'; return; }
     // 复制同一次源码渲染的证据高亮；不通过暂停行号差猜测已执行语句。
-    const first = Math.max(1, anchor - radius), end = Math.min($('source').value.split('\n').length, anchor + radius);
+    const sameFrame = spans.filter(span => span.frameId === last?.frameId);
+    const first = Math.max(1, Math.min(anchor - radius, ...sameFrame.map(span => span.line))), end = Math.min($('source').value.split('\n').length, anchor + radius);
     for (const row of $('edit-highlight').querySelectorAll('.code-line')) {
       const line = Number(row.dataset.line);
       if (line < first || line > end) continue;
@@ -130,7 +131,8 @@ export function createStage({ state, actions }) {
       const number = document.createElement('span'); number.className = 'follow-number'; number.textContent = `${copy.classList.contains('current') ? '➜' : copy.classList.contains('executed') ? '●' : ''} ${line}`;
       copy.prepend(number); view.append(copy);
     }
-    view.scrollTop = 0;
+    const focus = view.querySelector(`[data-line="${Math.max(first, anchor - radius)}"]`);
+    view.scrollTop = focus ? focus.offsetTop - view.offsetTop - 8 : 0;
   }
   function setFullCode(value) {
     fullCode = value; lab.classList.toggle('full-code', value);
@@ -184,7 +186,7 @@ export function createStage({ state, actions }) {
     const close = document.createElement('button'); close.id = 'close-full-code'; close.type = 'button'; close.textContent = '关闭完整代码'; close.hidden = true;
     document.querySelector('.source-panel .panel-head').append(close); close.addEventListener('click', () => setFullCode(false));
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && fullCode) setFullCode(false); });
-    new ResizeObserver(() => { layouts.clear(); if (active) paint(); }).observe(workspace);
+    window.addEventListener('resize', () => { layouts.clear(); if (active) paint(); });
   }
   return { setupStage, syncStage, renderFollow };
 }

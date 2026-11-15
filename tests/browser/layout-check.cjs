@@ -118,8 +118,11 @@ const onlyMock = process.argv.includes('--mock');
       await route.fulfill({ json: endpoint === '/api/health' ? { status: 'ready' } : snapshot });
     });
     await page.goto(base);
+    await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
     await page.evaluate(() => localStorage.clear());
     await page.reload();
+      await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+    await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
     await check('更多菜单：桌面与窄屏不越界，矮窗口可滚动并操作底部选项', async () => {
       for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }, { width: 320, height: 568 }, { width: 844, height: 240 }]) {
         await page.setViewportSize(size);
@@ -131,6 +134,7 @@ const onlyMock = process.argv.includes('--mock');
         assert.ok(bounds.left >= 0 && bounds.right <= size.width && bounds.top >= 0 && bounds.bottom <= size.height, `菜单超出视口：${JSON.stringify({ size, bounds })}`);
         if (size.height === 240) assert.ok(bounds.contentHeight > bounds.height, '矮窗口菜单应在内部滚动');
         await page.locator('#reconnect').click();
+        await page.waitForFunction(() => !document.querySelector('.more-menu').open);
         assert.equal(await page.locator('.more-menu').getAttribute('open'), null);
         await page.locator('.more-menu > summary').click();
         await page.keyboard.press('Escape');
@@ -139,6 +143,7 @@ const onlyMock = process.argv.includes('--mock');
       await page.setViewportSize({ width: 1366, height: 768 });
       await page.evaluate(() => localStorage.clear());
       await page.reload();
+      await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
     });
     const source = '// 同屏长代码验收\n' + Array.from({ length: 78 }, (_, index) => '// 第 ' + (index + 2) + ' 行').join('\n');
     await page.locator('#source').fill(source);
@@ -169,10 +174,10 @@ const onlyMock = process.argv.includes('--mock');
           const bounds = card.getBoundingClientRect();
           const content = value.getBoundingClientRect();
           value.scrollLeft = value.scrollWidth;
-          return { cardRight: bounds.right, contentRight: content.right, neighborTop: card.nextElementSibling.getBoundingClientRect().top, rowBottom: bounds.bottom,
+          return { cardRight: bounds.right, contentRight: content.right, neighborTop: card.nextElementSibling.getBoundingClientRect().top, neighborLeft: card.nextElementSibling.getBoundingClientRect().left, rowBottom: bounds.bottom,
             overflow: getComputedStyle(value).overflowX, scrollable: value.scrollWidth > value.clientWidth, moved: value.scrollLeft > 0 };
         });
-        assert.ok(longValue.contentRight <= longValue.cardRight + 1 && longValue.rowBottom <= longValue.neighborTop + 1, '长值区域应限定在列表内，不得覆盖相邻变量');
+        assert.ok(longValue.contentRight <= longValue.cardRight + 1 && (longValue.rowBottom <= longValue.neighborTop + 1 || longValue.cardRight <= longValue.neighborLeft + 1), '长值区域应限定在列表内，不得覆盖相邻变量');
         assert.equal(longValue.overflow, 'auto');
         assert.ok(await page.locator('#locals [data-variable="s"] .variable-details').count(), '长值应能在列表内部横滚查看：' + JSON.stringify(longValue));
         for (const selector of ['#follow-code', '#locals .current-value', '[data-structure="a"] .element', '#stdin-view', '#stdout']) {
@@ -232,6 +237,8 @@ const onlyMock = process.argv.includes('--mock');
       assert.equal(await page.locator('#frame').textContent(), 'f');
       await page.locator('#data-frame').selectOption('');
       await page.reload();
+      await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+      await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
       assert.equal(await page.locator('#source').isEditable(), true);
     });
     await check('分隔线键盘、拖动、边界与刷新后恢复', async () => {
@@ -248,6 +255,7 @@ const onlyMock = process.argv.includes('--mock');
       const width = await page.locator('#code-splitter').getAttribute('aria-valuenow');
       assert.ok(Number(width) > 41);
       await page.reload();
+      await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
       assert.equal(await page.locator('#code-splitter').getAttribute('aria-valuenow'), width);
       assert.equal(await page.locator('#io-splitter').getAttribute('aria-valuenow'), '77');
       for (let i = 0; i < 12; i++) await page.locator('#code-splitter').press('Shift+ArrowRight');
@@ -270,6 +278,7 @@ const onlyMock = process.argv.includes('--mock');
       const variablesWidth = await page.locator('#variables-splitter').getAttribute('aria-valuenow');
       assert.ok(Number(variablesWidth) > 208);
       await page.reload();
+      await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
       assert.equal(await page.locator('#variables-splitter').getAttribute('aria-valuenow'), variablesWidth);
       for (let i = 0; i < 20; i++) await page.locator('#variables-splitter').press('Shift+ArrowRight');
       await layout('变量分隔线上限');
@@ -327,11 +336,12 @@ const onlyMock = process.argv.includes('--mock');
         if (endpoint === '/api/start') step = 0;
         if (endpoint === '/api/command') step++;
         await route.fulfill({ json: endpoint === '/api/health' ? { status: 'ready' } : {
-          runId: 'strip-fixture', status: stopped ? 'stopped' : 'paused', motion: stopped ? 'stop' : step ? 'next' : null, step, line: step + 1, frames: [{ id: 'f0', level: 0, function: 'main', user: true }], output: {},
+          execution: { spans: step ? [{line: Math.min(step, 5), endLine: Math.min(step, 5), frameId: 'f0'}] : [] }, runId: 'strip-fixture', status: stopped ? 'stopped' : 'paused', motion: stopped ? 'stop' : step ? 'next' : null, step, line: step + 1, frames: [{ id: 'f0', level: 0, function: 'main', user: true }], output: {},
           variables: [{ id: 'i', name: 'i', type: 'int', value: '0', state: 'ok', visible: true, kind: 'local', frame: 0 }, strip('a'), strip('b')]
         } });
       });
       await page.goto(base);
+    await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
       for (const length of [6, 30, 200]) {
         if (await page.locator('#stop').isEnabled()) await action('stop');
         count = length;
@@ -384,7 +394,7 @@ const onlyMock = process.argv.includes('--mock');
         window.__feedbackCalls = [];
         window.__originalAnimate = Element.prototype.animate;
         Element.prototype.animate = function (...args) {
-          window.__feedbackCalls.push({ value: this.matches('.element-value') && Boolean(this.closest('.changed')), code: Boolean(this.closest('.code-line.executed')) });
+          window.__feedbackCalls.push({ value: this.matches('.element-value') && Boolean(this.closest('.changed')), code: Boolean(this.closest('.code-line.executed, .follow-line.executed')) });
           return window.__originalAnimate.apply(this, args);
         };
       });
@@ -409,6 +419,7 @@ const onlyMock = process.argv.includes('--mock');
       await page.locator('#motion').evaluate((select) => { select.closest('details').open = true; });
       await page.locator('#motion').selectOption('off');
       await page.reload();
+      await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
       assert.equal(await page.locator('#motion').inputValue(), 'off', '偏好刷新后保留');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.close();
@@ -417,6 +428,7 @@ const onlyMock = process.argv.includes('--mock');
       await check('真实大数组：未确认变量完整显示、两组数组同屏与摘要定位', async () => {
         page = await context.newPage();
         await page.goto(base);
+    await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
         await page.locator('#code-splitter').dblclick();
         await page.locator('#io-splitter').dblclick();
         const source = '#include <iostream>\nusing namespace std;\n\nint a[100005], b[100005]; // a：计数数组；b：前缀和数组\n\nint main() {\n\n    int n, q; // n：输入数量；q：查询数量\n    cin >> n >> q;\n    for (int i = 1; i <= n; i++) { // i：输入序号\n        int t; // t：当前输入值\n        cin >> t;\n        a[t]++;\n    }\n    for (int i = 1; i <= 100000; i++) { // i：当前下标\n        b[i] = b[i - 1] + a[i];\n    }\n    while (q--) {\n        int l, r; // l：左端点；r：右端点\n        cin >> l >> r;\n        cout << b[r] - b[l - 1] << endl;\n    }\n    return 0;\n}\n';
@@ -466,6 +478,7 @@ const onlyMock = process.argv.includes('--mock');
       });
       page = await context.newPage();
       await page.goto(base);
+    await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
       await page.locator('#source').fill('#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n    int x = 0; // x = 输入的数\n    string s; // s = 输入的文字\n    int a[2] = {3, 1}; // a = 数组\n    cin >> x;\n    cin >> s;\n    a[0] = x;\n    cout << s << endl;\n    cout << a[0] << endl;\n    return 0;\n}\n');
       await page.locator('#stdin').fill('12 甲🙂\n');
       await check('真实 GCC/GDB：输入消费、新增输出高亮、数组变化与历史同步', async () => {

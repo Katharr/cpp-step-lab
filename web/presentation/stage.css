@@ -42,7 +42,7 @@
 .stage-mode .variables-panel .stack ol { position: static; min-width: 0; max-width: 100%; max-height: 130px; }
 .stage-mode .variables-panel .stack { display: block; }
 .stage-mode .variable-context #frame { max-width: none; }
-.stage-mode .variables-body tbody { grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); align-items: start; }
+.stage-mode .workspace .variables-body tbody { grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); align-items: start; }
 .variables-body tr:not(:has(.empty)):not(:has(.structure-link)) { height: 112px; grid-template-rows: minmax(0, 1fr) 25px; }
 .variables-body td.value-cell { grid-row: 1; min-height: 0; padding: 0; overflow: auto; white-space: normal; }
 .variables-body td:has(.variable-type) { grid-row: 2; justify-content: center; align-items: center; font-size: 13px; }
@@ -75,4 +75,12 @@
  .full-code.stage-mode .workspace .source-panel { position: fixed; inset: 70px 3% 45px !important; width: 94% !important; height: auto !important; }
  .history-bar { position: sticky; bottom: 0; min-height: 36px; background: var(--surface); z-index: 10000; }
  .history-bar .state-legend { display: none; }
+}
+
+.stage-mode .stage-window { container-type: inline-size; }
+@container (max-width: 270px) {
+ .stage-mode .window-size, .stage-mode .stage-window > .panel-head > .subtle { display: none; }
+}
+@container (max-width: 220px) {
+ .follow-panel .panel-head label { display: none; }
 }

@@ -80,7 +80,7 @@ export function createVariables({
     if (!items.length) {
       const row = document.createElement('tr');
       const cell = document.createElement('td');
-      cell.colSpan = 3;
+      cell.colSpan = 2;
       cell.className = 'empty';
       cell.textContent = emptyText;
       row.append(cell);

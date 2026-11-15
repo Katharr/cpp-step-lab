@@ -33,22 +33,14 @@ export function createEditor({
     if (state.busy) return '正在执行，代码已锁定';
     if (state.lessonLoading) return '正在载入课例，请稍候';
     if (state.historyIndex >= 0 && state.historyIndex < state.history.length - 1) return '正在回看历史，返回最新后可修改';
-    if (state.liveSnapshot?.status === 'paused' || state.playing) return '运行中，代码已锁定；停止后可修改';
+    if (state.liveSnapshot?.status === 'paused' || state.playing) return '运行中，代码已锁定；结束演示后可修改';
     return '';
   }
   function executionLine() {
-    const before = state.previous, now = state.snapshot;
-    if (now?.execution) {
-      const spans = now.execution.spans || [];
-      return spans.length ? spans.at(-1).line : null;
-    }
-    if (!before || before.runId !== now?.runId || before.step >= now.step || before.status !== 'paused' ||
-        !['next', 'step'].includes(now.motion) || !['paused', 'completed'].includes(now.status) ||
-        before.frames?.[0]?.user === false) return null;
-    // 进入函数只完成了调用的一部分，不把尚未返回的调用表达式标为已完成。
-    if (now.frames?.slice(1).some(frame => frame.id === before.frames?.[0]?.id)) return null;
-    return before.line;
+    const spans = state.snapshot?.execution?.spans || [];
+    return spans.length ? spans.at(-1).line : null;
   }
+
   let renderedPosition = '';
   function renderCode(focusLine) {
     const source = $('source').value.replace(/\r\n?/g, '\n');

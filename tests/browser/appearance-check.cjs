@@ -27,6 +27,7 @@ const errors = [];
     await page.locator('#' + id).click();
     const result = await (await pending).json();
     await page.waitForFunction(() => !/正在编译|正在执行|正在停止/.test(document.querySelector('#status').textContent));
+    if (id === 'stop' && await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     return result;
   }
   async function theme(name) {
@@ -75,8 +76,10 @@ const errors = [];
       await route.fulfill({ json: endpoint === '/api/health' ? { status: 'ready' } : fixture() });
     });
     await page.goto(base);
+    await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
     await page.evaluate(() => localStorage.clear());
     await page.reload();
+      await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
     await check('语法分词：跨行注释与原始字符串、HTML 安全及大整数源码保真', async () => {
       const parsed = await page.evaluate(async (source) => {
         const CodeSyntax = await import('/features/editor/syntax.js');
@@ -97,7 +100,8 @@ const errors = [];
     });
     await check('三个代码主题：编辑高亮同步、光标和横纵滚动保持', async () => {
       const source = syntaxSource + '// ' + '很长的课堂代码行 '.repeat(40) + '\n' + Array.from({ length: 75 }, (_, index) => '// 第 ' + index + ' 行').join('\n');
-      await page.locator('#source').fill(source);
+      if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill(source);
       await page.waitForFunction(() => document.querySelector('#edit-highlight').textContent.includes('9007199254740993'));
       const palettes = [];
       for (const name of ['light', 'dark', 'dracula']) {
@@ -125,7 +129,8 @@ const errors = [];
       });
       assert.ok(scroll.sourceTop > 0 && scroll.sourceLeft > 0);
       assert.ok(Math.abs(scroll.sourceTop - scroll.layerTop) <= 1 && Math.abs(scroll.sourceLeft - scroll.layerLeft) <= 1, '高亮层跟随编辑器横纵滚动');
-      await page.locator('#source').fill(syntaxSource);
+      if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill(syntaxSource);
       await page.screenshot({ path: path.join(output, 'editor-dracula.png') });
     });
     await check('状态反馈：灰色待确认、红色未赋值、首次确定值高亮与历史还原', async () => {
@@ -245,6 +250,7 @@ const errors = [];
       await page.screenshot({ path: path.join(output, 'execution-dracula.png') });
       await action('stop');
       await page.reload();
+      await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
       assert.equal(await page.locator('#code-theme').inputValue(), 'dracula');
       assert.equal(await page.locator('html').getAttribute('data-code-theme'), 'dracula');
       assert.equal(await page.evaluate(() => localStorage.getItem('code-lab:code-theme:v1')), 'dracula');
@@ -252,8 +258,10 @@ const errors = [];
     await page.close();
     page = await context.newPage();
     await page.goto(base);
+    await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
     await check('真实 GCC/GDB：数组零值、前缀窗口与单步变化', async () => {
-      await page.locator('#source').fill('int main() {\n    int a[12] = {}; // a：零值数组\n    a[1] = 7;\n    return 0;\n}\n');
+      if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill('int main() {\n    int a[12] = {}; // a：零值数组\n    a[1] = 7;\n    return 0;\n}\n');
       let snapshot = await action('start', '/api/start');
       for (let index = 0; index < 10 && !snapshot.variables.some((variable) => variable.name === 'a' && variable.data?.elements.length === 12 && variable.data.elements.every((element) => element.state === 'ok' && element.value === '0')); index++) {
         assert.equal(snapshot.status, 'paused');
@@ -315,7 +323,8 @@ const errors = [];
 
       await theme('light');
       await page.locator('#variables-splitter').press('Shift+ArrowRight');
-      await page.locator('#source').fill(fs.readFileSync(path.join(__dirname, '../fixtures/cpp/scalar_initialization.cpp'), 'utf8'));
+      if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill(fs.readFileSync(path.join(__dirname, '../fixtures/cpp/scalar_initialization.cpp'), 'utf8'));
       await page.locator('#stdin').fill('12\n');
       const row = (name) => page.locator(`#locals [data-variable="${name}"]`);
       let snapshot = await action('start', '/api/start');
@@ -335,12 +344,12 @@ const errors = [];
       snapshot = await action('next');
       assert.equal(snapshot.line, 8);
       assert.equal(await row('n').locator('.current-value').textContent(), '12');
-      assert.equal(await row('n').locator('.value-before').textContent(), '未赋值 → ');
+      assert.equal(await row('n').locator('.value-before').count(), 0);
       assert.match(await row('n').getAttribute('class'), /changed/);
       snapshot = await action('next');
       assert.equal(snapshot.line, 9);
       assert.equal(await row('q').locator('.current-value').textContent(), '12');
-      assert.equal(await row('q').locator('.value-before').textContent(), '未赋值 → ');
+      assert.equal(await row('q').locator('.value-before').count(), 0);
       assert.match(await row('q').getAttribute('class'), /changed/);
       assert.doesNotMatch(await row('n').getAttribute('class') || '', /changed/);
       await page.screenshot({ path: path.join(output, 'real-variable-confirmed.png') });

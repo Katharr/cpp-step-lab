@@ -32,6 +32,7 @@ int main() {
     await page.locator('#' + id).click();
     const result = await (await pending).json();
     await page.waitForFunction(() => !/正在编译|正在执行|正在停止/.test(document.querySelector('#status').textContent));
+    if (id === 'stop' && await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     return result;
   }
   async function until(predicate, value) {
@@ -44,6 +45,7 @@ int main() {
   }
   try {
     await page.goto(base);
+    if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     await page.locator('#source').fill(source);
     let result = await action('start', '/api/start');
     result = await until((snapshot) => snapshot.arrayAccess?.line === 8, result);
@@ -87,6 +89,7 @@ int main() {
     assert.equal(result.output.stdout.trim(), '3 1');
     // 相同数值仍须逐个标出真正读取的下标；不依赖下标手工绑定。
 
+    if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     await page.locator('#source').fill(`#include <iostream>
 #include <cstdio>
 using namespace std;
@@ -126,7 +129,7 @@ int main() {
       assert.equal(visible, true, '循环输出的离窗格子应自动显示');
       if (reads.length === 1) {
         savedOutputIndex = await page.locator('#history-slider').inputValue();
-        await page.locator('#variables-two').click();
+        await page.locator('#layout-B').click();
         await page.screenshot({ path: path.join(output, 'loop-output.png') });
       }
     }
@@ -164,7 +167,8 @@ int main() {
         await page.locator('#history-latest').click();
 
       }
-      await page.locator('#source').fill(functionCall ? accumulation.replace('b[i]>0 ? b[i] : (-1)*b[i]', 'abs(b[i])') : accumulation);
+      if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill(functionCall ? accumulation.replace('b[i]>0 ? b[i] : (-1)*b[i]', 'abs(b[i])') : accumulation);
       await page.locator('#stdin').fill('6\n3 -5 2 0 4 -9\n');
       result = await action('start', '/api/start');
       const accumulationLine = accumulation.split('\n').findIndex((line) => line.includes('s +=')) + 1;
@@ -209,6 +213,7 @@ int main() {
     // 通用调用：不同函数与嵌套调用均走同一规则，零值离窗元素也不能被折叠。
     await page.locator('#history-latest').click();
 
+    if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     await page.locator('#source').fill(`#include<bits/stdc++.h>
 using namespace std;
 int f(int x) { // x：参数
@@ -268,6 +273,7 @@ int main() {
     return 0;
 }
 `;
+    if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     await page.locator('#source').fill(comparison);
     result = await action('start', '/api/start');
     const comparisonLines = comparison.split('\n').flatMap((line, index) => line.includes('if (') ? [index + 1] : []);

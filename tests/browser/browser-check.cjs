@@ -352,7 +352,7 @@ const results = [];
       await page.locator('#start').click();
       await page.waitForFunction(() => !document.querySelector('#start').disabled);
       assert.match(await page.locator('#notice').textContent(), /start\.bat/);
-      assert.equal(await page.locator('#follow-code').isVisible(), true);
+      assert.equal(await page.locator('#source').isVisible(), true);
       assert.equal(await page.locator('#edit-highlight').isVisible(), true);
     });
     assert.deepEqual(errors, []);

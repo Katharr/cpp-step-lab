@@ -8,6 +8,8 @@ const output = path.join(__dirname, '../../验收输出/browser/stage');
  fs.mkdirSync(output,{recursive:true});
  const browser = await chromium.launch({headless:true, executablePath:process.env.CODE_LAB_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
  const page = await browser.newPage({viewport:{width:1440,height:900}});
+ let externalRequests=0;
+ await page.route('**/*', route => {if(new URL(route.request().url()).hostname==='127.0.0.1') return route.continue();externalRequests++;return route.abort();});
  const errors=[]; page.on('pageerror', e=>errors.push(e.message));
  let commands=0; page.on('request', r=>{if(r.method()==='POST' && /\/api\/(command|start|window)$/.test(r.url())) commands++;});
  const rect = selector => page.locator(selector).boundingBox();
@@ -61,18 +63,64 @@ const output = path.join(__dirname, '../../验收输出/browser/stage');
    if(x?.state==='ok') assert.equal(await page.locator('#locals [data-variable="x"] .current-value').textContent(),x.value);
    assert.ok(await page.locator('#follow-code .follow-line').count()<=5);
   }
+  await page.screenshot({path:path.join(output,'real-completed.png')});
   assert.equal(snapshot.status,'completed');assert.equal((await page.locator('#stdout').textContent()).trim(),'11');
   assert.equal(await page.locator('#follow-code .current').count(),0);
   assert.equal(await page.locator('.lab.stage-mode').count(),1);
   for(let i=0;i<states.length;i++) {await history(i+1);const x=states[i].variables.find(v=>v.name==='x'&&v.visible);if(x?.state==='ok') assert.equal(await page.locator('#locals [data-variable="x"] .current-value').textContent(),x.value);}
   assert.equal(await page.locator('#locals .previous-value, #locals .value-before, #locals .variable-change').count(),0);
   await page.locator('#stage-reset').click();await geometry();
+  await head.focus(); await head.press('ArrowUp'); const remembered=await rect('.follow-panel');
   await page.locator('#end-stage').click(); if(await page.locator('#history-latest').isEnabled()) await page.locator('#history-latest').click();
   assert.equal(await page.locator('#source').isEditable(),true);
-  await action('start','/api/start');await page.locator('#end-stage').click();
+  await action('start','/api/start'); assert.deepEqual(await rect('.follow-panel'),remembered,'同页重新运行保留布局编排'); await page.locator('#end-stage').click();
   await page.waitForFunction(()=>!document.querySelector('.lab').classList.contains('stage-mode'));
   assert.match(await page.locator('#status').textContent(),/停止/);
   console.log('通过：三布局、键盘几何、最小化恢复、记忆、完整代码、真实 I/O 与历史、终态和结束停止');
+  // 固定快照补足真实小课例不易制造的长值、密集变量与多行区间。
+  await page.route('**/api/**', async route => {
+   const endpoint=new URL(route.request().url()).pathname;
+   await route.fulfill({json:endpoint==='/api/health'?{status:'ready'}:{runId:'edge-fixture',status:'paused',step:1,line:9,
+    execution:{spans:[{line:2,endLine:8,frameId:'f0'}]},frames:[{id:'f0',level:0,function:'main',user:true}],output:{stdout:'完整输出'},
+    variables:Array.from({length:24},(_,i)=>({id:'v'+i,name:'v'+i,type:'long long',kind:'local',frame:0,visible:true,state:i===3?'uninitialized':'ok',value:i===0?'9007199254740993':i===1?'-123456789012345678901234567890':String(i),previousValue:'旧值不应出现',changed:i===0}))}});
+  });
+  await page.locator('#variables-two').click();
+  await page.locator('#source').fill(Array.from({length:12},(_,i)=>`// 第 ${i+1} 行`).join('\n'));
+  await action('start','/api/start');
+  assert.equal(await page.locator('#follow-code [data-line="2"]').count(),1,'多行执行范围可滚动查看前段');
+  assert.equal(await page.locator('#locals [data-variable="v0"] .current-value').textContent(),'9007199254740993');
+  assert.equal(await page.locator('#locals [data-variable="v3"] .current-value').textContent(),'未赋值');
+  const semantics=await page.locator('#locals').evaluate(n=>n.outerHTML);
+  assert.doesNotMatch(semantics,/旧值不应出现|previous-value|value-before|variable-change|上一步/);
+  await page.locator('#layout-B').click();
+  const variableHead=page.locator('.variables-panel .panel-head');
+  await variableHead.focus();
+  for(let i=0;i<20;i++) await variableHead.press('Shift+ArrowRight');
+  const columns=await page.locator('#locals').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length);
+  assert.ok(columns>=3,'宽变量窗自动增加列数');
+  await page.locator('#stage-reset').click();
+  for(const selector of ['.follow-panel','.variables-panel','.input-panel','.output-panel']) {
+   const head=page.locator(selector+' .panel-head'), original=await rect(selector);
+   await page.mouse.move(original.x+20,original.y+15);await page.mouse.down();await page.mouse.move(original.x+30,original.y+25);await page.mouse.up();
+   assert.notDeepEqual(await rect(selector),original,'拖动每个独立窗口');
+   const handle=await rect(selector+' .resize-corner'); const previous=await rect(selector);
+   await page.mouse.move(handle.x+5,handle.y+5);await page.mouse.down();await page.mouse.move(handle.x+15,handle.y+15);await page.mouse.up();
+   assert.notDeepEqual(await rect(selector),previous,'缩放每个独立窗口');
+   assert.equal(await head.isVisible(),true);
+  }
+  await page.locator('.follow-panel .panel-head').focus();
+  for(let i=0;i<50;i++) await page.locator('.follow-panel .panel-head').press('Shift+ArrowLeft');
+  const minimized=await rect('[aria-label="最小化代码"]'), codeBox=await rect('.follow-panel');
+  assert.ok(minimized.x+minimized.width<=codeBox.x+codeBox.width,'最窄窗仍可最小化');
+  await page.locator('#stage-reset').click();
+  await page.locator('#play').click(); await page.locator('#layout-C').click();
+  assert.equal(await page.locator('#pause').isVisible(),true,'播放中布局切换不暂停');await page.locator('#pause').click();
+  await page.setViewportSize({width:390,height:844});await page.waitForTimeout(50);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  for(const id of ['code','variables','input','output']) assert.equal(await page.locator('#show-'+id).isVisible(),true);
+  await page.screenshot({path:path.join(output,'narrow.png'),fullPage:true});
+  console.log('通过：长整数与未知状态、当前值辅助信息、多行执行范围、自动分列、四窗鼠标操作、最小尺寸、播放和窄屏');
+  assert.equal(externalRequests,0,'全部正式资源与真实调试闭环均来自本机，外网请求被阻断');
   assert.deepEqual(errors,[]);
  } finally { await page.close(); await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

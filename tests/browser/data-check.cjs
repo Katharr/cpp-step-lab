@@ -26,6 +26,7 @@ const checks = [];
     await page.locator('#' + id).click();
     const snapshot = await (await pending).json();
     await page.waitForFunction(() => !/正在编译|正在执行|正在停止/.test(document.querySelector('#status').textContent));
+    if (id === 'stop' && await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     return snapshot;
   }
   async function sample(name) {
@@ -128,7 +129,8 @@ const checks = [];
       for (const [input, expected] of [['', ['0', '0']], ['12345 678\n', ['5', '3']]]) {
         if (await page.locator('#stop').isEnabled()) await action('stop');
 
-        await page.locator('#source').fill(`#include <iostream>
+        if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill(`#include <iostream>
 #include <string>
 int main() {
     std::string a, b; // a、b：输入的两个字符串
@@ -164,7 +166,8 @@ int main() {
     await check('max/min：初始化、嵌套赋值与历史回看显示确定数值', async () => {
       if (await page.locator('#stop').isEnabled()) await action('stop');
 
-      await page.locator('#source').fill(fs.readFileSync(path.join(__dirname, '../fixtures/cpp/min_max.cpp'), 'utf8'));
+      if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill(fs.readFileSync(path.join(__dirname, '../fixtures/cpp/min_max.cpp'), 'utf8'));
       await page.locator('#stdin').fill('');
       let s = await action('start', '/api/start');
       s = await until(s, (s) => s.line === 7);
@@ -185,7 +188,8 @@ int main() {
       if (await page.locator('#stop').isEnabled()) await action('stop');
 
       const source = fs.readFileSync(path.join(__dirname, '../fixtures/cpp/common_functions.cpp'), 'utf8');
-      await page.locator('#source').fill(source);
+      if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill(source);
       await page.locator('#stdin').fill('');
       let s = await action('start', '/api/start');
       for (const [index, text] of source.split('\n').entries()) {
@@ -202,7 +206,8 @@ int main() {
     await check('窗口最大和：数组初始化与区间和赋值后 mx 显示、变化及历史回看', async () => {
       if (await page.locator('#stop').isEnabled()) await action('stop');
 
-      await page.locator('#source').fill(fs.readFileSync(path.join(__dirname, '../fixtures/cpp/window_max.cpp'), 'utf8'));
+      if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill(fs.readFileSync(path.join(__dirname, '../fixtures/cpp/window_max.cpp'), 'utf8'));
       await page.locator('#stdin').fill('5 2\n3 1 4 2 5\n');
       let s = await action('start', '/api/start');
       s = await until(s, (s) => s.line === 14);
@@ -243,7 +248,8 @@ int main() {
     });
     await check('百万数组：默认 50 格、窗口跳转不执行、隐藏数与窄屏', async () => {
 
-      await page.locator('#source').fill('int a[1000000] = {};\nint main() {\n a[999999] = 7;\n return 0;\n}\n');
+      if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
+    await page.locator('#source').fill('int a[1000000] = {};\nint main() {\n a[999999] = 7;\n return 0;\n}\n');
       const s = await action('start', '/api/start');
       assert.equal(s.variables.find((variable) => variable.name === 'a').data.elements.length, 50);
       assert.equal(await card('a').locator('.repeat-fold[aria-expanded="false"]').count(), 1);

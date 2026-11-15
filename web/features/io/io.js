@@ -24,9 +24,9 @@ export function createIO({
   function renderInput() {
     const view = $('stdin-view');
     if (!view) return;
-    // 最新运行结束后直接恢复输入；回看历史时仍展示当步读取轨迹。
+    // 舞台与历史保留当步读取轨迹；返回编辑后恢复输入。
     const running = Boolean(state.snapshot) && (document.querySelector('.lab').classList.contains('stage-mode') || state.liveSnapshot?.status === 'paused' || state.historyIndex < state.history.length - 1);
-    $('input-hint').textContent = running ? '本次输入 · 停止后可修改' : '开始前填写';
+    $('input-hint').textContent = running ? '本次输入 · 返回编辑后修改' : '开始前填写';
     view.hidden = !running;
     $('stdin').hidden = running;
     if (!running) return;
