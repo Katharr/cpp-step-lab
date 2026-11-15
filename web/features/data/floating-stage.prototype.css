@@ -1,0 +1,105 @@
+/* 第三轮一次性原型。四窗统一交互，三种不同的默认空间分配。 */
+body { --floating-cell:66px; }
+.lab { padding:8px 14px 64px; gap:7px; grid-template-rows:40px 42px 33px minmax(0,1fr) 32px; }
+.floating-heading { display:flex; justify-content:space-between; align-items:center; gap:14px; }
+.floating-heading > div { display:flex; align-items:baseline; gap:20px; min-width:0; }
+.floating-heading strong { font-size:21px; white-space:nowrap; }
+.floating-heading #plan-description { font-size:13px; color:var(--muted); }
+.floating-heading > span { font-size:12px; color:var(--region-data); padding:4px 8px; background:var(--region-data-soft); border-radius:5px; }
+.toolbar .floating-full { margin-left:auto; }
+.floating-window-bar { display:flex; align-items:center; gap:7px; min-width:0; }
+.floating-window-bar > span { font-size:12px; color:var(--muted); margin-right:5px; }
+.floating-window-bar button { font-size:12px; padding:3px 10px; }
+.floating-window-bar button[aria-pressed=true] { background:#eaf2ff; border-color:#93b6e8; color:#245ca6; }
+.floating-window-bar small { margin-left:auto; color:var(--muted); font-size:11px; }
+.workspace { display:block; position:relative; min-height:0; min-width:0; }
+body[data-floating-mode=prepare] .workspace { display:grid; grid-template-columns:48% minmax(0,1fr); gap:10px; }
+.floating-preparation { display:grid; grid-template-rows:minmax(0,1fr) 140px; gap:8px; min-height:0; }
+.floating-prep-io { display:grid; grid-template-columns:1fr 1fr; gap:8px; min-height:0; }
+body[data-floating-mode=running] .data-panel { position:absolute; }
+.floating-window { z-index:10; }
+.floating-window { position:absolute; display:grid; grid-template-rows:32px minmax(0,1fr); border:1px solid #b8c9dd; border-radius:9px; background:#fff; box-shadow:0 3px 12px #20324b16; overflow:hidden; min-width:0; min-height:0; }
+.floating-window[hidden] { display:none; }
+.floating-title { display:flex; align-items:center; gap:8px; padding:4px 9px; background:#edf3fa; border-bottom:1px solid #d6e0ed; cursor:move; touch-action:none; user-select:none; }
+.floating-title strong { font-size:13px; white-space:nowrap; }
+.floating-size { font-size:10px; color:#697b91; margin-left:auto; white-space:nowrap; }
+.floating-minimize { padding:0 5px; line-height:20px; border-color:transparent; background:transparent; font-size:18px; }
+.floating-code .floating-title { border-left:4px solid #2563c4; }
+.floating-variables .floating-title { background:#f4effa; border-left:4px solid #7340bc; }
+.floating-input .floating-title { background:#fff7e7; border-left:4px solid #98550c; }
+.floating-output .floating-title { background:#edf7ef; border-left:4px solid #26783b; }
+.floating-content { min-width:0; min-height:0; overflow:auto; }
+.floating-content > .panel { height:100%; border:0; border-radius:0; }
+.floating-content > .panel .panel-head { display:none; }
+.floating-resize { position:absolute; z-index:3; touch-action:none; }
+.floating-resize-e { right:0; top:32px; bottom:12px; width:6px; cursor:ew-resize; }
+.floating-resize-s { bottom:0; left:0; right:12px; height:6px; cursor:ns-resize; }
+.floating-resize-se { right:0; bottom:0; width:16px; height:16px; cursor:nwse-resize; background:repeating-linear-gradient(135deg,transparent 0 3px,#9db0c8 3px 4px,transparent 4px 6px); clip-path:polygon(100% 0,100% 100%,0 100%); }
+.floating-code-body { min-width:max-content; padding-bottom:7px; }
+.floating-code-tools { display:flex; align-items:center; justify-content:space-between; gap:16px; font-size:11px; color:var(--muted); padding:5px 10px; }
+.floating-code-tools select { font-size:11px; padding:2px 4px; }
+.floating-code-line { display:flex; font:16px/28px var(--font-mono); color:#64738a; min-width:max-content; padding-right:12px; }
+.floating-code-line > span { flex:0 0 35px; text-align:right; padding-right:12px; font-size:11px; color:#8291a5; }
+.floating-code-line code { white-space:pre; font:inherit; }
+.floating-code-line.current { background:#ffead1; color:#683900; font-weight:700; box-shadow:inset 3px 0 #d58b38; }
+.floating-scope { margin:0; padding:6px 10px; font-size:11px; color:var(--muted); border-bottom:1px solid #e6eaf1; }
+.floating-value { display:grid; grid-template-columns:30px minmax(0,1fr); align-items:baseline; gap:1px 8px; padding:6px 10px; border-bottom:1px solid #edf0f5; }
+.floating-value b { font:600 15px var(--font-mono); }
+.floating-value strong { font:600 22px var(--font-mono); color:#7340bc; }
+.floating-value small { grid-column:2; font-size:10px; color:var(--muted); overflow-wrap:anywhere; }
+.floating-value.changed { background:#fff3e3; }
+.floating-value.is-array { padding:4px 10px; }
+.floating-value.is-array strong { font-size:17px; }
+.floating-data-tools { display:flex; align-items:center; gap:14px; color:var(--muted); font-size:11px; }
+.floating-data-tools label { display:flex; align-items:center; gap:5px; }
+.floating-data-tools input { width:65px; }
+.floating-legend { flex:none; padding:5px 10px; border-top:1px solid var(--border); color:var(--muted); font-size:11px; }
+.data-views { padding:12px; gap:15px; }
+.data-card > summary { background:#edf7f8; font-size:13px; padding:6px 8px; }
+.data-card + .data-card { border:0; }
+.data-tools[hidden] { display:none; }
+.data-content { padding:6px 3px; }
+.structure-scroll { max-height:none; }
+.array-strip { width:100%; flex-wrap:wrap; row-gap:31px; }
+.array-strip > .element { min-width:var(--floating-cell); flex:1 0 var(--floating-cell); padding:7px 5px; }
+.element-value { font-size:29px; }
+.element-index { font-size:12px; }
+.data-card[data-kind=matrix] .index-status { display:none; }
+.matrix-grid { padding-top:22px; gap:4px; }
+.matrix-grid .element { display:flex; align-items:center; justify-content:center; min-height:44px; padding:3px; }
+.matrix-grid .element-index { display:none; }
+.matrix-grid .element-value { font-size:24px; line-height:1.2; }
+.floating-dialog { width:min(900px,94vw); max-height:85vh; padding:0; background:#fff; color:var(--text); border:1px solid var(--border); border-radius:10px; }
+.floating-dialog::backdrop { background:#20324b66; }
+.floating-dialog header { padding:12px 16px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; }
+.floating-dialog pre { font:18px/1.6 var(--font-mono); padding:15px; overflow:auto; }
+.floating-switcher { position:fixed; z-index:10000; bottom:10px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:5px; padding:6px; border-radius:11px; background:#20324b; box-shadow:0 4px 15px #20324b26; white-space:nowrap; }
+.floating-switcher button { color:white; background:transparent; border-color:transparent; padding:6px 11px; }
+.floating-switcher button[aria-pressed=true] { color:#20324b; background:white; }
+button:focus-visible,select:focus-visible,.floating-title:focus-visible { outline:3px solid #087987; outline-offset:-3px; }
+body[data-floating-mode=prepare] .floating-window-bar small { visibility:hidden; }
+@media(max-width:1100px) {
+  .floating-heading > span,.floating-window-bar small,.floating-data-tools label { display:none; }
+  .floating-heading #plan-description { font-size:11px; }
+}
+@media(max-width:700px) {
+  .lab { padding:5px 5px 60px; gap:5px; grid-template-rows:40px 36px 30px minmax(0,1fr) 30px; }
+  .floating-heading > div { display:block; }
+  .floating-heading strong { font-size:17px; }
+  .floating-heading #plan-description { display:block; font-size:10px; }
+  .toolbar .status-box,.speed-label,.floating-full,.floating-window-bar > span,.state-legend { display:none; }
+  .toolbar { gap:4px; }
+  .toolbar button,.toolbar select { font-size:12px; padding:4px; }
+  .toolbar .example-label { max-width:120px; }
+  .floating-window-bar { gap:4px; }
+  .floating-window-bar button { font-size:11px; padding:3px 7px; }
+  #fill-stage { display:none; }
+  .floating-switcher { gap:2px; padding:5px; }
+  .floating-switcher button { padding:5px 6px; font-size:11px; }
+  body[data-floating-mode=running] .workspace { overflow:auto; }
+  body[data-floating-mode=prepare] .workspace { grid-template-columns:minmax(0,1fr); }
+  body[data-floating-mode=prepare] .data-panel { display:none; }
+  .floating-size { font-size:9px; }
+  .floating-legend { font-size:9px; }
+  .floating-code-line { font-size:14px; line-height:25px; }
+}

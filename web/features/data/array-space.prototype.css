@@ -1,0 +1,96 @@
+/* 一次性布局探索；仅专用原型服务器注入。沿用实验台的蓝/青/紫区域颜色。 */
+body { --prototype-cell: 68px; }
+.lab { grid-template-rows: 52px 44px minmax(0,1fr) 34px; gap: 8px; padding-bottom: 72px; }
+.prototype-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.prototype-heading > div { min-width:0; display:flex; flex-direction:column; gap:3px; }
+.prototype-heading strong { font-size:20px; }
+.prototype-heading #plan-description { font-size:12px; color:var(--muted); }
+.prototype-badge { white-space:nowrap; font-size:12px; padding:4px 8px; background:var(--region-data-soft); color:var(--region-data); border-radius:5px; }
+.toolbar { min-width:0; }
+.workspace { display:grid; gap:10px; }
+.prototype-context,.prototype-stage { min-height:0; min-width:0; display:grid; gap:8px; }
+.prototype-stage { grid-template-rows:auto minmax(0,1fr); }
+.prototype-context { grid-template-rows:minmax(0,1fr) auto; }
+.prototype-ribbon { display:flex; align-items:center; gap:8px; min-height:42px; padding:0 10px; border:1px solid var(--border); border-radius:7px; background:#fff; }
+.prototype-chip { display:flex; align-items:baseline; gap:12px; }
+.prototype-chip strong { color:var(--region-variables); font-size:23px; font-family:var(--font-mono); }
+.prototype-chip small { color:var(--muted); margin-right:18px; }
+.prototype-io { border:1px solid var(--border); border-radius:7px; background:#fff; }
+.prototype-io > summary { padding:8px 10px; cursor:pointer; color:var(--muted); font-size:13px; }
+.prototype-io[open] .io-grid { height:130px; }
+.prototype-metrics { margin-left:auto; color:var(--muted); font-size:12px; white-space:nowrap; }
+.prototype-density { display:flex; align-items:center; gap:5px; font-size:12px; white-space:nowrap; }
+.prototype-density input { width:74px; }
+.data-panel .panel-head { flex-wrap:wrap; flex-basis:auto; min-height:38px; }
+.prototype-help { flex:none; padding:7px 12px; margin:0; border-top:1px solid var(--border); font-size:12px; color:var(--muted); }
+.data-views { padding:12px; gap:18px; }
+.data-card > summary { padding:6px 8px; font-size:14px; background:var(--region-data-soft); }
+.data-card + .data-card { border:0; }
+.data-content { padding:8px 2px 0; }
+.data-tools[hidden] { display:none; }
+.structure-scroll { max-height:none; }
+.array-strip > .element { min-width:var(--prototype-cell); padding:8px 6px; }
+.element-value { font-size:26px; }
+.element-index { font-size:13px; }
+.array-strip { padding-bottom:8px; }
+.matrix-grid .element { min-height:var(--prototype-cell); display:flex; align-items:center; justify-content:center; flex-direction:column; padding:4px; }
+.matrix-grid { padding-top:29px; }
+.prototype-switcher { position:fixed; z-index:50; bottom:12px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:5px; padding:7px; border-radius:12px; background:#20324b; box-shadow:0 5px 20px #20324b33; white-space:nowrap; }
+.prototype-switcher button { background:transparent; color:white; border-color:transparent; padding:7px 12px; }
+.prototype-switcher button[aria-pressed=true] { background:#fff; color:#20324b; }
+.prototype-switcher span { color:#c7d7e8; font-size:12px; padding:0 8px; }
+.prototype-statement { display:flex; align-items:center; gap:14px; background:#fff0dc; border:1px solid #d58b38; border-radius:7px; padding:9px 12px; }
+.prototype-statement > span { font-size:12px; color:#98550c; }
+.prototype-statement code { font:20px var(--font-mono); }
+.prototype-statement button { margin-left:auto; }
+body[data-prototype-variant=A] .workspace { grid-template-columns:minmax(300px,31%) minmax(0,1fr); }
+body[data-prototype-variant=B] .workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 190px; }
+body[data-prototype-variant=B] .prototype-stage { grid-template-rows:minmax(0,1fr); }
+body[data-prototype-variant=B] .prototype-context { grid-template-columns:minmax(0,1fr) 210px 200px; grid-template-rows:minmax(0,1fr); }
+body[data-prototype-variant=B] .prototype-io .io-grid { height:145px; grid-template-columns:1fr; }
+body[data-prototype-variant=B] .source-panel .panel-head { flex-basis:27px; min-height:27px; }
+body[data-prototype-variant=B] .data-views { gap:12px; }
+body[data-prototype-variant=C] .workspace { grid-template-columns:minmax(0,1fr); }
+body[data-prototype-variant=C] .prototype-stage { grid-template-rows:auto auto minmax(0,1fr); }
+body[data-prototype-variant=C] .prototype-context { display:none; }
+body[data-prototype-variant=C].code-open .workspace { grid-template-columns:minmax(0,1fr) 36%; }
+body[data-prototype-variant=C].code-open .prototype-context { display:grid; }
+body[data-prototype-variant=C] .element-value { font-size:32px; }
+body[data-prototype-variant=C] .array-strip > .element { min-width:calc(var(--prototype-cell) * 1.16); padding:14px 6px; }
+body[data-prototype-variant=C] .data-views { gap:26px; }
+/* 舞台把可用宽度分配给格子；长数组按行铺开，显式下标保持连续关系。 */
+body[data-prototype-variant=C] .array-strip { width:100%; flex-wrap:wrap; row-gap:32px; }
+body[data-prototype-variant=C] .array-strip > .element { flex:1 0 var(--prototype-cell); }
+body[data-prototype-variant=C] .data-content { padding-top:16px; }
+.matrix-grid .element { min-height:54px; }
+.matrix-grid .element-value { font-size:26px; line-height:1.1; }
+.matrix-grid .element-index { font-size:11px; line-height:1.1; }
+.data-card[data-kind=matrix] .index-status { display:none; }
+body[data-prototype-variant=B] .matrix-grid .element { min-height:43px; padding:2px; }
+body[data-prototype-variant=B] .matrix-grid .element-value { font-size:24px; }
+body[data-prototype-variant=C] .matrix-grid .element { min-height:54px; }
+body[data-prototype-variant=C] .matrix-grid .element-value { font-size:32px; }
+body[data-prototype-variant=C] .matrix-grid .element-index { display:none; }
+button:focus-visible,summary:focus-visible,input:focus-visible { outline:3px solid #087987; outline-offset:2px; }
+@media(max-width:1000px) {
+  .prototype-heading #plan-description { max-width:75vw; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .prototype-density { display:none; }
+  body[data-prototype-variant=B] .prototype-context { grid-template-columns:minmax(0,1fr) 180px; }
+  body[data-prototype-variant=B] .prototype-io { display:none; }
+}
+@media(max-width:650px) {
+  .lab { padding:5px 5px 68px; grid-template-rows:57px 42px minmax(0,1fr) 30px; }
+  .prototype-badge,.speed-label,.prototype-switcher span,.state-legend { display:none; }
+  .prototype-heading #plan-description { max-width:95vw; }
+  body[data-prototype-variant=A] .workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:150px minmax(0,1fr); }
+  body[data-prototype-variant=A] .prototype-context { grid-template-rows:minmax(0,1fr); }
+  body[data-prototype-variant=A] .prototype-io { display:none; }
+  body[data-prototype-variant=B] .prototype-context { grid-template-columns:minmax(0,1fr); }
+  body[data-prototype-variant=B] .variables-panel { display:none; }
+  body[data-prototype-variant=C].code-open .workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 150px; }
+  .prototype-statement { gap:5px; padding:6px; }
+  .prototype-statement code { font-size:14px; }
+  .prototype-statement button { font-size:12px; }
+  .prototype-metrics { font-size:10px; }
+  .prototype-switcher button { padding:6px 8px; }
+}
