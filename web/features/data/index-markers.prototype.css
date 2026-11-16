@@ -1,0 +1,27 @@
+/* 一次性原型，仅由 prototype_index_markers.py 注入；正式入口不加载。 */
+.lab.stage-mode { padding-bottom: 76px; }
+.prototype-tools { display:flex; align-items:center; gap:12px; padding:10px 12px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.prototype-tools label { display:flex; align-items:center; gap:6px; }
+.prototype-tools input { width:100px; }
+.prototype-tools strong { color:var(--accent); font-size:14px; }
+.prototype-explanation { padding:12px 16px 4px; margin:0; color:var(--muted); font-size:13px; }
+.prototype-state { margin:16px; border-top:1px solid var(--border); padding-top:12px; color:var(--muted); font-size:12px; }
+.prototype-state strong { display:block; color:var(--text); margin-bottom:8px; }
+.prototype-values { display:flex; flex-wrap:wrap; gap:8px 16px; font:14px var(--font-mono); }
+.prototype-values span { white-space:nowrap; }
+.prototype-switcher { position:fixed; z-index:200000; bottom:14px; left:50%; transform:translateX(-50%); display:flex; gap:6px; align-items:center; padding:7px; background:#20334e; color:white; border-radius:12px; box-shadow:0 4px 16px #14263f33; max-width:calc(100vw - 16px); white-space:nowrap; }
+.prototype-switcher button { background:transparent; color:white; border-color:transparent; font-size:13px; }
+.prototype-switcher button[aria-pressed=true] { background:white; color:#20334e; }
+.prototype-switcher small { padding:0 6px; font-size:11px; color:#bed0e7; }
+.prototype-switcher button:focus-visible { outline:2px solid #ffcf69; outline-offset:1px; }
+.prototype-array .array-strip > .element { min-width:var(--prototype-cell,64px); }
+.prototype-array .structure-scroll { max-height:none; }
+.prototype-arrow-layer { position:absolute; inset:0 auto auto 0; pointer-events:none; overflow:visible; }
+.prototype-arrow-layer text { font:600 13px var(--font-mono); paint-order:stroke; stroke:var(--surface); stroke-width:4px; stroke-linejoin:round; pointer-events:auto; }
+.prototype-badges { display:flex; flex-wrap:wrap; justify-content:center; align-content:flex-start; gap:3px; margin:6px -5px 0; width:calc(var(--prototype-cell,64px) - 8px); min-height:38px; }
+.prototype-badges span { font:600 12px/17px var(--font-mono); padding:0 3px; border-radius:3px; background:var(--surface-2); }
+.prototype-focus { display:flex; gap:6px; flex-wrap:wrap; padding:8px 4px; }
+.prototype-focus button { font:600 13px var(--font-mono); border-bottom:3px solid var(--index-color); }
+.prototype-focus button[aria-pressed=true] { background:var(--accent-soft); border-color:var(--accent); border-bottom-color:var(--index-color); }
+.prototype-array .data-tools { min-height:34px; }
+@media(max-width:800px) { .prototype-switcher small { display:none; } .prototype-switcher { gap:1px; padding:5px; } .prototype-switcher button { font-size:11px; padding:6px; } .prototype-tools { gap:6px; } }
