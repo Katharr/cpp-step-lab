@@ -48,7 +48,7 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
           const pointer = card.querySelector('.index-pointer');
           const cell = card.querySelector(`[data-coordinates="${pointer.dataset.position}"]`).getBoundingClientRect();
           const layer = card.querySelector('svg').getBoundingClientRect();
-          const tip = Number(pointer.querySelector('path').getAttribute('d').match(/L ([\d.-]+) 31/)[1]);
+          const tip = Number(pointer.querySelector('path').getAttribute('d').match(/L ([\d.-]+) [\d.-]+/)[1]);
           samples.push({ x: pointer.querySelector('text').getBoundingClientRect().x,
             error: layer.left + tip - cell.left - cell.width / 2 });
         }

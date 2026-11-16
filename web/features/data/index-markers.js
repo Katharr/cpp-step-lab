@@ -112,7 +112,8 @@ export function drawMarkers(card, variable, markers, locate) {
     }
   }
   grid.style.minWidth = '';
-  const height = markers.length ? 34 : 0;
+  // 预留两层，常见的合并、分离不会让数组上下跳动。
+  const height = markers.length ? 56 : 0;
   grid.style.paddingTop = `${height + 4}px`;
   grid.classList.add('multi-index-grid');
   const layer = svg('svg', { class: 'index-marker-layer', width: grid.scrollWidth, height, 'aria-label': '数组下标位置' });
@@ -146,21 +147,23 @@ export function drawMarkers(card, variable, markers, locate) {
       target.x = rect.left - bounds.left + rect.width / 2;
     }
     placed.sort((a, b) => a.x - b.x);
-    let end = -6;
+    const ends = [];
     for (const target of placed) {
-      target.left = Math.max(end + 6, Math.min(width - target.size, target.x - target.size / 2));
-      end = target.left + target.size;
+      target.left = Math.max(0, Math.min(width - target.size, target.x - target.size / 2));
+      let lane = ends.findIndex(end => target.left >= end + 6);
+      if (lane === -1) lane = ends.length;
+      ends[lane] = target.left + target.size;
+      target.lane = lane;
     }
-    let right = width;
-    for (const target of [...placed].reverse()) {
-      target.left = Math.min(target.left, right - target.size);
-      right = target.left - 6;
-    }
+    const reserved = markers.length ? Math.max(height, 34 + Math.max(0, ends.length - 1) * 22) : 0;
+    layer.setAttribute('height', reserved);
+    grid.style.paddingTop = `${reserved + 4}px`;
     for (const target of placed) {
       const center = target.left + target.size / 2;
       target.label.setAttribute('x', center);
+      target.label.setAttribute('y', 13 + target.lane * 22);
       target.group.querySelector('path')?.remove();
-      target.group.prepend(svg('path', { d: `M ${center} 18 L ${target.x} 31 m -3 -4 l 3 4 l 3 -4`,
+      target.group.prepend(svg('path', { d: `M ${target.x} ${18 + target.lane * 22} L ${target.x} ${reserved - 3} m -3 -4 l 3 4 l 3 -4`,
         fill: 'none', stroke: 'currentColor', 'stroke-width': 1.35, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
     }
   }
