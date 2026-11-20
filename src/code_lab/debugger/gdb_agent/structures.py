@@ -2,13 +2,28 @@
 import gdb
 
 
-def element(value, index, coordinates):
+def record_fields(kind):
+    if kind.code != gdb.TYPE_CODE_STRUCT:
+        return []
+    fields = kind.fields()
+    if any(field.is_base_class for field in fields):
+        return []
+    fields = [field for field in fields if getattr(field, 'bitpos', None) is not None]
+    scalar = (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_FLT, gdb.TYPE_CODE_BOOL, gdb.TYPE_CODE_CHAR, gdb.TYPE_CODE_ENUM)
+    if not 1 <= len(fields) <= 8 or any(not field.name or field.type.strip_typedefs().code not in scalar for field in fields):
+        return []
+    return [field.name for field in fields]
+
+
+def element(value, index, coordinates, fields=()):
     item = {"index": index, "coordinates": coordinates, "state": "ok", "value": None, "note": None}
     try:
         item["storageAddress"] = str(int(value.address)) if value.address is not None else None
         if value.is_optimized_out or value.is_unavailable:
             raise gdb.error("调试值不可用或已被优化")
         item["value"] = value.format_string(raw=True, max_elements=8)
+        if fields:
+            item["fieldValues"] = [value[name].format_string(raw=True, max_elements=8) for name in fields]
     except (gdb.error, RuntimeError) as error:
         item.update(state="unavailable", note="读取失败：" + str(error))
     return item
@@ -36,6 +51,8 @@ def describe(value, window):
                         shape=dimensions, lowerBounds=lower)
             if len(dimensions) > 2:
                 raise gdb.error("暂不展开三维及以上数组")
+            if len(dimensions) == 1 and (fields := record_fields(kind)):
+                view["recordFields"] = fields
             total = dimensions[0] * (dimensions[1] if len(dimensions) == 2 else 1)
 
             def read(index):
@@ -90,7 +107,7 @@ def describe(value, window):
         for index in range(offset, min(total, offset + view["limit"])):
             try:
                 current, coords = read(index)
-                item = element(current, index, coords)
+                item = element(current, index, coords, view.get("recordFields", ()))
             except (gdb.error, RuntimeError) as error:
                 coords = ([index // view["shape"][1] + view["lowerBounds"][0],
                            index % view["shape"][1] + view["lowerBounds"][1]]

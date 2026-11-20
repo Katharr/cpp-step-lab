@@ -104,3 +104,20 @@ html[data-theme='dark'] .index-pointer, html[data-theme='dark'] .index-hints > *
 .index-hints button { max-width: 100%; overflow-wrap: anywhere; }
 html[data-theme='dark'] .index-hints > div > * { filter: brightness(1.55); }
 html[data-theme='dark'] .index-hints > div { filter: none; }
+
+.structure-scroll:has(> .record-array) { max-height: none; }
+.record-array { grid-template-columns: var(--record-axis, 26px) repeat(var(--record-columns, 1), minmax(0, 1fr)); gap: 24px 4px; padding: 4px 0; }
+.record-array > .element { display: grid; grid-template-rows: 24px minmax(calc(var(--record-fields) * 22px), auto); padding: 0; overflow: hidden; border-radius: 4px; }
+.record-array .element-index { display: flex; align-items: center; justify-content: safe center; gap: 3px; min-width: 0; padding-inline: 3px; white-space: nowrap; overflow: hidden; background: var(--surface-2); font-size: 13px; }
+.record-array .element-value { align-self: center; overflow: hidden; text-overflow: ellipsis; padding-inline: 4px; font-size: 15px; }
+.record-array .record-values { display: grid; align-self: stretch; grid-auto-rows: 22px; padding-inline: 0; text-align: right; }
+.record-field-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-inline: 5px; line-height: 22px; }
+.record-field-value + .record-field-value { border-top: 1px dotted var(--quiet-border, var(--border)); line-height: 21px; }
+.record-field-labels { grid-column: 1; display: grid; grid-auto-rows: 22px; align-content: start; padding: 25px 3px 0; font: 600 13px/22px var(--font-mono); color: var(--region-data); }
+.record-field-labels > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.record-array .record-target { outline: 2px solid var(--accent); outline-offset: -2px; }
+.record-array .record-target .element-index { background: var(--accent-soft); }
+.record-index-marker { overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 750; }
+.record-array > .repeat-fold { border-style: dashed; color: var(--muted); background: var(--surface-2); }
+.record-array .repeat-fold .element-index { font-size: 11px; text-overflow: ellipsis; display: block; line-height: 24px; }
+.record-array .repeat-fold .fold-symbol { align-self: center; }

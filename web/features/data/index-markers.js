@@ -77,7 +77,7 @@ export function markerValues(snapshot, settings) {
   });
 }
 export function drawMarkers(card, variable, markers, locate) {
-  const grid = card.querySelector('.array-strip');
+  const grid = card.querySelector('.array-strip, .record-array');
   const data = variable.data;
   const lower = BigInt(data.lowerBounds[0] || 0);
   const upper = lower + BigInt(data.total);
@@ -110,6 +110,24 @@ export function drawMarkers(card, variable, markers, locate) {
       }
       (left ? leftHints : rightHints).append(hint);
     }
+  }
+  if (grid.classList.contains('record-array')) {
+    for (const { cell, members, position } of targets.values()) {
+      const marker = node('span', undefined, 'index-pointer record-index-marker');
+      marker.dataset.position = position;
+      marker.dataset.indexId = members.map(member => member.id).join('|');
+      marker.title = members.map(member => member.name).join(' · ');
+      marker.setAttribute('aria-label', `${marker.title} 指向 ${position}`);
+      members.forEach((member, offset) => {
+        if (offset) marker.append(' · ');
+        const name = node('span', member.name);
+        name.style.color = member.color;
+        marker.append(name);
+      });
+      cell.classList.add('record-target');
+      cell.querySelector('.element-index').append(marker);
+    }
+    return;
   }
   grid.style.minWidth = '';
   // 预留两层，常见的合并、分离不会让数组上下跳动。

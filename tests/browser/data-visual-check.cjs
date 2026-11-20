@@ -14,10 +14,23 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
       note: kind === 'string' ? '按 char 字节显示；UTF-8 中文占多个格子，保留内嵌空字符' : null,
       elements: Array.from({ length: count }, (_, index) => ({ index, coordinates: kind === 'matrix' ? [Math.floor(index / 6), index % 6] : [index], state, value: state === 'ok' ? kind === 'string' ? index % 2 ? "48 '0'" : "49 '1'" : '0' : null })) }
   });
+  const records = () => {
+    const item = variable('stu', 'array', 50);
+    item.type = 'Student [50]';
+    item.data.recordFields = ['a', 'b'];
+    for (const element of item.data.elements) {
+      const first = element.index < 8 ? element.index : 0;
+      element.fieldValues = [String(first), String(first * 2)];
+      element.value = `{a = ${first}, b = ${first * 2}}`;
+    }
+    return item;
+  };
   let step = 1;
   const fixture = () => ({ runId: 'data-visual-fixture', status: 'paused', step, line: 13, frames: [{ id: 'f0', level: 0, function: 'main', user: true }], output: {},
-    arrayAccess: { line: 13, reads: [{ variableId: 'a', coordinates: [step === 1 ? 4 : 30] }, { variableId: 's', coordinates: [4] }], writes: [{ variableId: 'a', coordinates: [step === 1 ? 5 : 31] }] },
-    variables: [variable('a', 'array', 50), variable('s', 'string', 6), variable('u', 'array', 12, 'uninitialized'), variable('m', 'matrix', 12)] });
+    indexAssociations: { stu: ['i'] },
+    arrayAccess: { line: 13, reads: [{ variableId: 'a', coordinates: [step === 1 ? 4 : 30] }, { variableId: 's', coordinates: [4] }], writes: [{ variableId: 'a', coordinates: [step === 1 ? 5 : 31] }, { variableId: 'stu', coordinates: [4] }] },
+    variables: [variable('a', 'array', 50), variable('s', 'string', 6), variable('u', 'array', 12, 'uninitialized'), variable('m', 'matrix', 12), records(),
+      { id: 'i', name: 'i', type: 'int', kind: 'local', frame: 0, visible: true, state: 'ok', value: '4' }] });
   await page.route('**/api/**', (route) => {
     const endpoint = new URL(route.request().url()).pathname;
     if (endpoint === '/api/command') step++;
@@ -57,8 +70,27 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
     assert.equal(await cell('a', 31).getAttribute('data-access'), 'write');
     assert.equal(await card('a').locator('.access-read').count(), 1);
     assert.equal(await cell('a', 4).count(), 0, '上一条的读取格子可以重新折叠，不累积高亮');
+    const recordGrid = card('stu').locator('.record-array');
+    const recordCells = recordGrid.locator('.element[data-coordinates]');
+    assert.deepEqual(await cell('stu', 4).locator('.record-field-value').allTextContents(), ['a：4', 'b：8']);
+    assert.equal(await cell('stu', 4).locator('.record-index-marker').textContent(), 'i');
+    assert.equal(await cell('stu', 4).getAttribute('data-access'), 'write');
+    await recordGrid.locator('.repeat-fold').click();
+    assert.deepEqual(await recordCells.evaluateAll(cells => cells.map(cell => Number(cell.dataset.coordinates))), Array.from({ length: 50 }, (_, index) => index));
+    const rails = recordGrid.locator('.record-field-labels');
+    const initialRows = await rails.count();
+    assert.ok(initialRows > 1);
+    await page.setViewportSize({ width: 600, height: 1000 });
+    await page.waitForFunction(initial => document.querySelectorAll('.record-field-labels').length > initial, initialRows);
+    assert.equal(await recordGrid.evaluate(grid => grid.scrollWidth <= grid.clientWidth), true);
+    assert.deepEqual(await recordGrid.evaluate(grid => {
+      const cells = [...grid.querySelectorAll('.element')].map(cell => cell.getBoundingClientRect());
+      const followingRow = cells.find(cell => cell.top > cells[0].top);
+      return [cells[1].left - cells[0].right, followingRow.top - cells[0].bottom];
+    }), [4, 24]);
+    assert.equal(await rails.first().textContent(), 'ab');
     assert.deepEqual(errors, []);
-    console.log('通过：读写格子保护、已读取重复值展开收回、未知值和矩阵不折叠、字符编码切换');
+    console.log('通过：读写、折叠、字符编码和结构体格带的响应式布局');
   } finally {
     await browser.close();
   }

@@ -6,6 +6,44 @@ export function createData({
   actions,
   client
 }) {
+  const recordLayouts = new Map();
+  const recordObserver = new ResizeObserver(entries => {
+    for (const { target } of entries) recordLayouts.get(target)?.();
+  });
+
+  function layoutRecordArray(scroll, grid, fields) {
+    const labels = fields.map(name => {
+      const label = node('span', name);
+      label.title = name;
+      return label;
+    });
+    const rail = node('div', undefined, 'record-field-labels');
+    rail.setAttribute('aria-hidden', 'true');
+    rail.append(...labels);
+    const cellCount = grid.childElementCount;
+    let previousColumns = 0;
+    const layout = () => {
+      const width = grid.clientWidth;
+      if (!width) return;
+      const longest = Math.max(...fields.map(name => name.length));
+      const axis = Math.min(Math.max(26, longest * 8 + 8), Math.max(26, Math.floor(width / 3)));
+      const columns = Math.max(1, Math.floor((width - axis) / 72));
+      grid.style.setProperty('--record-axis', `${axis}px`);
+      if (columns === previousColumns) return;
+      previousColumns = columns;
+      grid.style.setProperty('--record-columns', columns);
+      for (const previous of grid.querySelectorAll('.record-field-labels')) previous.remove();
+      for (let row = 1; row <= Math.ceil(cellCount / columns); row++) {
+        const heading = rail.cloneNode(true);
+        heading.style.gridRow = row;
+        grid.append(heading);
+      }
+    };
+    recordLayouts.set(scroll, layout);
+    recordObserver.observe(scroll);
+    layout();
+  }
+
   function presentationKey(id) {
     // scope 中是 GDB 的运行地址，重新编译后会变化；展示偏好按调用实例与源码声明位置匹配。
     const parts = String(id).split(':');
@@ -90,9 +128,13 @@ export function createData({
     actions.variables('frame-locals', selected?.level > 0 ? local : [], '此帧暂无可见变量');
     const views = [...local, ...global].filter(v => v.data);
     clearIndexLayouts();
+    recordObserver.disconnect();
+    recordLayouts.clear();
     container.replaceChildren(...views.map(variable => dataView(variable, [...local, ...global])));
     for (const card of container.querySelectorAll('.data-card[data-kind="array"]')) {
       const variable = views.find(item => item.id === card.dataset.variableId);
+      const grid = card.querySelector('.record-array');
+      if (grid) layoutRecordArray(card.querySelector('.structure-scroll'), grid, variable.data.recordFields);
       drawMarkers(card, variable, markerValues(state.snapshot, state.dataSettings.get(variable.id)), offset => changeWindow(variable.id, offset, variable.data.limit, { locate: true }));
       // 下标直接显示当前位置；滚动恢复前的坐标不能用于位移动画，否则原地也会抖动。
     }
@@ -304,7 +346,9 @@ export function createData({
     const info = node('p', windowInfo, 'window-info');
     tools.append(info);
     const scroll = node('div', undefined, 'structure-scroll');
-    const grid = node('div', undefined, data.kind === 'matrix' ? 'element-grid matrix-grid' : 'element-grid array-strip');
+    const recordFields = data.kind === 'array' && data.recordFields?.length ? data.recordFields : null;
+    const grid = node('div', undefined, `element-grid ${recordFields ? 'record-array' : data.kind === 'matrix' ? 'matrix-grid' : 'array-strip'}`);
+    if (recordFields) grid.style.setProperty('--record-fields', recordFields.length);
     // 只为实际读取到的坐标生成行列，极宽矩阵也不会创建整行空格子。
     const columns = [...new Set(data.elements.map(element => element.coordinates.at(-1)))].sort((a, b) => a - b);
     const rows = [...new Set(data.elements.map(element => element.coordinates[0]))].sort((a, b) => a - b);
@@ -361,8 +405,19 @@ export function createData({
         cell.dataset.pointerLabel = values.map((value, axis) => value === null ? '' : `${candidates.find(v => v.id === settings.axes[axis])?.name || (axis ? '列' : '行')} = ${value}`).filter(Boolean).join('；');
         marked = true;
       }
-      cell.append(node('span', element.coordinates.map(v => '[' + v + ']').join(''), 'element-index'), node('strong', actions.valueText(element), 'element-value'));
-      if (data.kind === 'array') cell.append(cell.querySelector('.element-index'));
+      const index = node('span', element.coordinates.map(v => '[' + v + ']').join(''), 'element-index');
+      const value = node('strong', actions.valueText(element), 'element-value');
+      if (recordFields && element.state === 'ok' && element.fieldValues?.length === recordFields.length) {
+        value.classList.add('record-values');
+        value.replaceChildren(...recordFields.map((field, offset) => {
+          const fieldValue = node('span', undefined, 'record-field-value');
+          fieldValue.title = `${field} = ${element.fieldValues[offset]}`;
+          fieldValue.append(node('span', `${field}：`, 'sr-only'), element.fieldValues[offset]);
+          return fieldValue;
+        }));
+      }
+      cell.append(index, value);
+      if (data.kind === 'array' && !recordFields) cell.append(index);
       if (data.kind === 'string' && element.state === 'ok') {
         const character = String(element.value ?? '').match(/^\s*([+-]?\d+)\s+('.*')$/s);
         if (character) {

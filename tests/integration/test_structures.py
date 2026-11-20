@@ -501,6 +501,39 @@ int main() {
             self.assertEqual(current["status"], "paused", current)
         self.fail("未到达 " + text)
 
+    def test_scalar_record_array_fields_follow_writes_and_windows(self):
+        session = self.start('''struct S {
+    int a; // a：第一项
+    int b; // b：第二项
+};
+struct T {
+    int a[2]; // a：嵌套数组
+};
+S s[100005]; // s：结构体数组
+T t[1] = {}; // t：复杂结构体数组
+int main() {
+    S u[2]; // u：未赋值的局部数组
+    s[4].a = 40;
+    s[4].b = 89;
+    return 0;
+}
+''')
+        before = self.until(session, 's[4].a =')
+        records = variable(before, 's', None)
+        self.assertEqual(records['data']['recordFields'], ['a', 'b'])
+        self.assertEqual(records['data']['elements'][4]['fieldValues'], ['0', '0'])
+        self.assertNotIn('recordFields', variable(before, 't', None)['data'])
+        unknown = variable(before, 'u')['data']['elements']
+        self.assertTrue(all(item['state'] != 'ok' and 'fieldValues' not in item for item in unknown))
+        after = session.execute('next')
+        self.assertEqual(variable(after, 's', None)['data']['elements'][4]['fieldValues'], ['40', '0'])
+        after = session.execute('next')
+        window = session.window(session.run_id, records['id'], 4, 2)
+        self.assertEqual(window['step'], after['step'])
+        first, second = variable(window, 's', None)['data']['elements']
+        self.assertEqual((first['coordinates'], first['fieldValues'], first['changed']), ([4], ['40', '89'], True))
+        self.assertEqual((second['coordinates'], second['fieldValues']), ([5], ['0', '0']))
+
     def test_matrix_coordinates_and_cell_diff(self):
         session = self.start('''int main() {
     int a[2][3] = {{1,2,3},{4,5,6}};

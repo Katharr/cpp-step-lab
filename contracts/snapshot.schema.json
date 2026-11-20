@@ -382,6 +382,12 @@
             "null"
           ]
         },
+        "recordFields": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 8
+        },
         "elements": {
           "type": "array",
           "items": {
@@ -434,6 +440,12 @@
             "string",
             "null"
           ]
+        },
+        "fieldValues": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 8
         },
         "changed": {
           "type": "boolean"

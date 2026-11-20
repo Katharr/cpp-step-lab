@@ -23,6 +23,8 @@ def normalize_data(item, old):
     for element in data["elements"]:
         if item["state"] != "ok":
             element.update(state=item["state"], value=None, note=item["note"])
+        if element["state"] != "ok":
+            element.pop("fieldValues", None)
         prior = before.get(tuple(element["coordinates"]))
         # 旧窗口未读取不等于旧元素不存在；仅用已确认的旧长度判断新增。
         element["added"] = bool(comparable_length and element["state"] == "ok"
