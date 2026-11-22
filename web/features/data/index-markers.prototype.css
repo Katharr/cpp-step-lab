@@ -14,7 +14,7 @@
 .prototype-switcher button[aria-pressed=true] { background:white; color:#20334e; }
 .prototype-switcher small { padding:0 6px; font-size:11px; color:#bed0e7; }
 .prototype-switcher button:focus-visible { outline:2px solid #ffcf69; outline-offset:1px; }
-.prototype-array .array-strip > .element { min-width:var(--prototype-cell,64px); }
+.prototype-array .array-grid.array-strip { grid-auto-columns:minmax(var(--prototype-cell,64px), max-content); }
 .prototype-array .structure-scroll { max-height:none; }
 .prototype-arrow-layer { position:absolute; inset:0 auto auto 0; pointer-events:none; overflow:visible; }
 .prototype-arrow-layer text { font:600 13px var(--font-mono); paint-order:stroke; stroke:var(--surface); stroke-width:4px; stroke-linejoin:round; pointer-events:auto; }

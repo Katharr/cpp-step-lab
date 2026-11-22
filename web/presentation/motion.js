@@ -80,12 +80,12 @@ export function createMotion({
     }, {
       opacity: 1
     }], 180);
-    for (const cell of document.querySelectorAll('.element.indexed')) {
-      const label = (cell.dataset.pointerLabel || '').replace(/-?\d+/g, '#');
+    for (const cell of document.querySelectorAll('.element.indexed[data-pointer-label]')) {
+      const label = cell.dataset.pointerLabel.replace(/-?\d+/g, '#');
       const old = oldPointers.get(`${cell.dataset.variableId}:${label}`);
-      // 只有同一变量的单个指针才做位移；多格行列强调保持静止，避免暗示一次真实内存访问。
+      // 只有同一变量的单个箭头才做位移；数组徽章直接更新位置。
       const card = cell.closest('.data-card');
-      if (!old || !pointerVisible(cell) || card.querySelectorAll('.indexed').length !== 1 || old.coordinates === cell.dataset.coordinates) continue;
+      if (!old || !pointerVisible(cell) || card.querySelectorAll('.indexed[data-pointer-label]').length !== 1 || old.coordinates === cell.dataset.coordinates) continue;
       const rect = cell.getBoundingClientRect();
       const dx = old.left - rect.left,
         dy = old.top - rect.top;

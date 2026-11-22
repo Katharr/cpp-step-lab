@@ -5,7 +5,7 @@ import { createVariables } from '../variables/variables.js';
 import { createData } from './data.js';
 import { createValueFormat } from '../../shared/value-format.js';
 import { createStage } from '../../presentation/stage.js';
-import { clearIndexLayouts, indexColor } from './index-markers.js';
+import { indexColor } from './index-markers.js';
 
 const $ = id => document.getElementById(id);
 const make = (tag, cls, text) => Object.assign(document.createElement(tag), { className:cls, textContent:text || '' });
@@ -113,10 +113,11 @@ function render() {
   state.history=[state.snapshot];state.historyIndex=0;
   actions.variables('locals',state.snapshot.variables.filter(v=>!v.data),'—');
   actions.variables('globals',[],'—');
-  actions.renderData();clearIndexLayouts();
+  actions.renderData();
   const card=document.querySelector('[data-structure="a"]');card.classList.add('prototype-array');
   card.style.setProperty('--prototype-cell',cellSize+'px');
-  card.querySelector('.index-marker-layer')?.remove();card.querySelector('.index-hints')?.remove();
+  card.querySelectorAll('.index-pointer').forEach(marker=>marker.remove());card.querySelector('.index-hints')?.remove();
+  card.querySelectorAll('.element.indexed').forEach(cell=>cell.classList.remove('indexed'));
   card.querySelector('.multi-index-controls')?.remove();
   if(!markers.some(m=>m.name===focus))focus='mid';
   if(variant==='C') {

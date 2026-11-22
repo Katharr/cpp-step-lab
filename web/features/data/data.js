@@ -1,49 +1,11 @@
 import { $, notice, node } from "../../shared/dom.js";
-import { clearIndexLayouts, mergeIndices, isIndexCandidate, indexChoices, markerValues, drawMarkers, indexColor } from './index-markers.js';
+import { mergeIndices, isIndexCandidate, indexChoices, markerValues, drawMarkers, addIndexBadges, indexColor } from './index-markers.js';
 import * as CellAccess from './cell-access.js';
 export function createData({
   state,
   actions,
   client
 }) {
-  const recordLayouts = new Map();
-  const recordObserver = new ResizeObserver(entries => {
-    for (const { target } of entries) recordLayouts.get(target)?.();
-  });
-
-  function layoutRecordArray(scroll, grid, fields) {
-    const labels = fields.map(name => {
-      const label = node('span', name);
-      label.title = name;
-      return label;
-    });
-    const rail = node('div', undefined, 'record-field-labels');
-    rail.setAttribute('aria-hidden', 'true');
-    rail.append(...labels);
-    const cellCount = grid.childElementCount;
-    let previousColumns = 0;
-    const layout = () => {
-      const width = grid.clientWidth;
-      if (!width) return;
-      const longest = Math.max(...fields.map(name => name.length));
-      const axis = Math.min(Math.max(26, longest * 8 + 8), Math.max(26, Math.floor(width / 3)));
-      const columns = Math.max(1, Math.floor((width - axis) / 72));
-      grid.style.setProperty('--record-axis', `${axis}px`);
-      if (columns === previousColumns) return;
-      previousColumns = columns;
-      grid.style.setProperty('--record-columns', columns);
-      for (const previous of grid.querySelectorAll('.record-field-labels')) previous.remove();
-      for (let row = 1; row <= Math.ceil(cellCount / columns); row++) {
-        const heading = rail.cloneNode(true);
-        heading.style.gridRow = row;
-        grid.append(heading);
-      }
-    };
-    recordLayouts.set(scroll, layout);
-    recordObserver.observe(scroll);
-    layout();
-  }
-
   function presentationKey(id) {
     // scope 中是 GDB 的运行地址，重新编译后会变化；展示偏好按调用实例与源码声明位置匹配。
     const parts = String(id).split(':');
@@ -127,19 +89,10 @@ export function createData({
     $('frame').title = selected ? `${selected.function} · 第 ${selected.level + 1} 层` : '';
     actions.variables('frame-locals', selected?.level > 0 ? local : [], '此帧暂无可见变量');
     const views = [...local, ...global].filter(v => v.data);
-    clearIndexLayouts();
-    recordObserver.disconnect();
-    recordLayouts.clear();
-    container.replaceChildren(...views.map(variable => dataView(variable, [...local, ...global])));
-    for (const card of container.querySelectorAll('.data-card[data-kind="array"]')) {
-      const variable = views.find(item => item.id === card.dataset.variableId);
-      const grid = card.querySelector('.record-array');
-      if (grid) layoutRecordArray(card.querySelector('.structure-scroll'), grid, variable.data.recordFields);
-      drawMarkers(card, variable, markerValues(state.snapshot, state.dataSettings.get(variable.id)), offset => changeWindow(variable.id, offset, variable.data.limit, { locate: true }));
-      // 下标直接显示当前位置；滚动恢复前的坐标不能用于位移动画，否则原地也会抖动。
-    }
+    const written = writtenIndices(views);
+    container.replaceChildren(...views.map(variable => dataView(variable, [...local, ...global], written.get(variable.id))));
     for (const row of document.querySelectorAll('.variables-body [data-variable-id]')) {
-      const linked = views.some(variable => variable.data.kind === 'array' && state.dataSettings.get(variable.id)?.axes.includes(row.dataset.variableId));
+      const linked = views.some(variable => ['array', 'vector', 'matrix'].includes(variable.data.kind) && state.dataSettings.get(variable.id)?.axes.includes(row.dataset.variableId));
       row.classList.toggle('index-variable', linked);
       if (linked) row.style.setProperty('--index-color', indexColor(items.find(item => item.id === row.dataset.variableId)));
       const binding = row.querySelector('.variable-binding');
@@ -185,7 +138,90 @@ export function createData({
     // 检查尾数本身全为零，避免 Number('1e-999') 下溢而误判。
     return /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:[eE][+-]?\d+)?[fFlL]?$/.test(String(element.value).trim());
   }
-  function dataView(variable, candidates) {
+  function writtenIndices(views) {
+    const written = new Map(views.filter(variable => variable.data.kind === 'array' && !state.dataSettings.get(variable.id)?.validRange)
+      .map(variable => [variable.id, new Set()]));
+    if (!written.size) return written;
+    const collect = snapshot => {
+      for (const { variableId, coordinates } of snapshot.arrayAccess?.writes || []) {
+        if (coordinates.length === 1) written.get(variableId)?.add(coordinates[0]);
+      }
+    };
+    const snapshot = state.snapshot;
+    for (const earlier of state.history) {
+      if (earlier.runId === snapshot.runId && earlier.step < snapshot.step) collect(earlier);
+    }
+    collect(snapshot);
+    return written;
+  }
+  function arrayRange(data, bounds, candidates) {
+    const integer = text => /^-?\d+$/.test(text ?? '') ? BigInt(text) : null;
+    const resolve = text => {
+      const literal = integer(text);
+      if (literal !== null) return literal;
+      const variable = candidates.find(item => item.name === text);
+      return variable?.state === 'ok' && isIndexCandidate(variable) ? integer(variable.value) : null;
+    };
+    const start = resolve(bounds.start);
+    const end = resolve(bounds.end);
+    const description = `有效范围 ${bounds.start}…${bounds.end}`;
+    if (start === null || end === null) return { label: `${description} · 待确认` };
+    const lower = BigInt(data.lowerBounds[0] || 0);
+    const upper = lower + BigInt(data.total) - 1n;
+    if (start < lower || start > upper + 1n || end < start - 1n || end > upper) return { label: `${description} · 不在数组容量内` };
+    return {
+      start, end,
+      label: end < start ? '有效范围为空' : `有效范围 [${start}…${end}]`
+    };
+  }
+  function arrayRangeControls(variable, settings, summary, label) {
+    const options = node('details', undefined, 'range-options');
+    options.open = Boolean(settings.rangeOpen);
+    options.addEventListener('toggle', () => { if (options.isConnected) settings.rangeOpen = options.open; });
+    options.append(node('summary', summary));
+    const form = node('form', undefined, 'window-controls valid-range-controls');
+    const bound = (name, value, placeholder) => {
+      const input = node('input');
+      input.value = value;
+      input.placeholder = placeholder;
+      input.maxLength = 64;
+      input.spellcheck = false;
+      input.setAttribute('aria-label', `${variable.name} 有效范围${name}`);
+      return input;
+    };
+    const start = bound('起点', settings.validRange?.start ?? '1', '1');
+    const end = bound('终点', settings.validRange?.end ?? '', '如 5 或 m');
+    const apply = node('button', '应用有效范围');
+    apply.type = 'submit';
+    const clear = node('button', '恢复自动标记');
+    clear.type = 'button';
+    clear.disabled = !settings.validRange;
+    const close = () => {
+      settings.rangeOpen = options.open = false;
+      options.querySelector('summary').focus({ preventScroll: true });
+    };
+    clear.addEventListener('click', () => {
+      settings.validRange = undefined;
+      close();
+      renderData();
+    });
+    form.append(label('从 ', start), label('到 ', end), apply, clear);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const bounds = { start: start.value.trim(), end: end.value.trim() };
+      if (![bounds.start, bounds.end].every(text => /^(?:-?\d+|[A-Za-z_]\w*)$/.test(text) && text.length <= 64)) {
+        notice('有效范围的起点和终点须填写整数或整数变量名。');
+        return;
+      }
+      settings.validRange = bounds;
+      close();
+      notice();
+      renderData();
+    });
+    options.append(form);
+    return options;
+  }
+  function dataView(variable, candidates, written) {
     const data = variable.data;
     const settings = state.dataSettings.get(variable.id) || {
       open: true,
@@ -194,7 +230,14 @@ export function createData({
     if (!Number.isInteger(settings.prefixLimit) || settings.prefixLimit < 1 || settings.prefixLimit > 200) {
       settings.prefixLimit = Number.isInteger(data.limit) && data.limit >= 1 && data.limit <= 200 ? data.limit : 50;
     }
-    if (data.kind === 'array') mergeIndices(settings, state.snapshot, variable);
+    const indexedSequence = data.kind === 'array' || data.kind === 'vector';
+    const array = data.kind === 'array';
+    const range = array && settings.validRange ? arrayRange(data, settings.validRange, candidates) : null;
+    const membership = coordinate => {
+      if (range?.start !== undefined) return coordinate >= range.start && coordinate <= range.end ? 'inside' : 'outside';
+      return written?.has(coordinate) ? 'written' : '';
+    };
+    if (indexedSequence) mergeIndices(settings, state.snapshot, variable);
     state.dataSettings.set(variable.id, settings);
     const card = node('details', undefined, 'data-card');
     card.viewSettings = settings;
@@ -205,7 +248,8 @@ export function createData({
     card.addEventListener('toggle', () => {
       if (card.isConnected) settings.open = card.open;
     });
-    const shape = data.kind === 'matrix' ? `二维数组 · ${data.shape[0]} 行 × ${data.shape[1]} 列` : `${data.kind === 'vector' ? 'vector' : data.kind === 'string' ? '字符串' : '一维数组'} · 长度 ${data.total}`;
+    const kind = { array: data.recordFields?.length ? '结构体数组' : '一维数组', vector: 'vector', string: '字符串' };
+    const shape = data.kind === 'matrix' ? `二维数组 · ${data.shape[0]} 行 × ${data.shape[1]} 列` : `${kind[data.kind]} · 长度 ${data.total}`;
     const summary = node('summary', `${variable.name} · ${shape}${variable.kind === 'global' ? ' · 全局' : ''}`);
     const access = CellAccess.coordinates(state.snapshot?.arrayAccess, variable.id);
     CellAccess.appendUseNote(summary, access);
@@ -279,6 +323,10 @@ export function createData({
     windowOptions.append(node('summary', rangeLabel), prefixControls, windowControls);
     const tools = node('div', undefined, 'data-tools');
     tools.append(windowOptions);
+    if (array) {
+      const summary = range?.label ?? `有效范围 · ${written?.size ? `已写入 ${written.size} 格` : '暂无写入'}`;
+      tools.append(arrayRangeControls(variable, settings, summary, label));
+    }
     if (data.kind === 'string') {
       const display = node('select', undefined, 'character-mode');
       display.setAttribute('aria-label', variable.name + ' 字符显示方式');
@@ -302,9 +350,10 @@ export function createData({
       }
     }
     content.append(tools);
-    const indexPositions = data.kind === 'array' ? markerValues(state.snapshot, settings) : [];
-    const axes = data.kind === 'array' ? 0 : data.kind === 'matrix' ? 2 : 1;
+    const indexPositions = indexedSequence ? markerValues(state.snapshot, settings) : [];
+    const axes = indexedSequence ? 0 : data.kind === 'matrix' ? 2 : 1;
     const values = [];
+    const matrixMarkers = [];
     const selectors = node('div', undefined, 'index-controls');
     for (let axis = 0; axis < axes; axis++) {
       const select = node('select');
@@ -331,9 +380,10 @@ export function createData({
       selectors.append(label(axes === 2 ? axis === 0 ? '行下标 ' : '列下标 ' : '下标 ', select));
       const chosen = candidates.find(v => v.id === settings.axes[axis]);
       values.push(chosen?.state === 'ok' && /^-?\d+$/.test(chosen.value || '') ? BigInt(chosen.value) : null);
+      if (data.kind === 'matrix' && values.at(-1) !== null) matrixMarkers.push({ id: chosen.id, variable: chosen });
     }
-    if (data.kind !== 'array') tools.append(selectors);
-    if (data.kind === 'array') tools.append(indexChoices(settings, candidates, renderData));
+    if (!indexedSequence) tools.append(selectors);
+    if (indexedSequence) tools.append(indexChoices(settings, candidates, renderData));
     const outside = values.some((value, axis) => value !== null && (value < BigInt(data.lowerBounds[axis] || 0) || value >= BigInt((data.lowerBounds[axis] || 0) + (data.shape[axis] || 0))));
     const indicators = values.map((value, axis) => {
       const chosen = candidates.find(v => v.id === settings.axes[axis]);
@@ -341,14 +391,26 @@ export function createData({
     });
     const marker = node('p', indicators.join('；') + (outside ? ' → 越界（范围外）' : ''), 'index-status' + (outside ? ' out-of-range' : ''));
     marker.hidden = !outside && values.every(value => value === null) && !settings.axes.some(Boolean);
-    if (data.kind !== 'array') content.append(marker);
+    if (!indexedSequence) content.append(marker);
     const windowInfo = `共 ${data.total} 项 · 已隐藏 ${data.hidden}`;
     const info = node('p', windowInfo, 'window-info');
     tools.append(info);
     const scroll = node('div', undefined, 'structure-scroll');
     const recordFields = data.kind === 'array' && data.recordFields?.length ? data.recordFields : null;
-    const grid = node('div', undefined, `element-grid ${recordFields ? 'record-array' : data.kind === 'matrix' ? 'matrix-grid' : 'array-strip'}`);
-    if (recordFields) grid.style.setProperty('--record-fields', recordFields.length);
+    const nativeArray = indexedSequence || data.kind === 'matrix';
+    const grid = node('div', undefined, `element-grid ${nativeArray ? 'array-grid ' : ''}${data.kind === 'matrix' ? 'matrix-grid' : 'array-strip'}${recordFields ? ' record-array' : ''}${array ? ' array-index-tabs' : ''}`);
+    const wrapCell = (cell, index) => {
+      if (!nativeArray) return cell;
+      const slot = node('div', undefined, 'array-slot');
+      slot.append(cell);
+      if (array) {
+        const indexTab = node('span', undefined, 'array-index-tab');
+        indexTab.append(index);
+        slot.append(indexTab);
+        if (cell.dataset.rangeState) slot.dataset.rangeState = cell.dataset.rangeState;
+      }
+      return slot;
+    };
     // 只为实际读取到的坐标生成行列，极宽矩阵也不会创建整行空格子。
     const columns = [...new Set(data.elements.map(element => element.coordinates.at(-1)))].sort((a, b) => a - b);
     const rows = [...new Set(data.elements.map(element => element.coordinates[0]))].sort((a, b) => a - b);
@@ -356,7 +418,7 @@ export function createData({
     const columnTracks = tracks(columns);
     const rowTracks = tracks(rows);
     if (data.kind === 'matrix') {
-      grid.style.gridTemplateColumns = `3em repeat(${columnTracks.length}, minmax(5em, 1fr))`;
+      grid.style.gridTemplateColumns = columnTracks.length ? `max-content repeat(${columnTracks.length}, minmax(var(--array-cell-min), max-content))` : 'max-content';
       grid.setAttribute('aria-label', variable.name + ' 二维数组行列逻辑视图');
       grid.append(node('span', '行 / 列', 'grid-axis'));
       for (const column of columnTracks) {
@@ -367,7 +429,7 @@ export function createData({
       for (const row of rowTracks) {
         const header = node('span', row === null ? '…' : '行 ' + row, 'grid-axis' + (row === null ? ' axis-gap' : ''));
         if (row === null) header.title = '中间行未在当前窗口读取';
-        header.style.gridRow = rowTracks.indexOf(row) + 2;
+        header.style.gridRow = rowTracks.indexOf(row) * 2 + 3;
         header.style.gridColumn = 1;
         grid.append(header);
       }
@@ -377,7 +439,7 @@ export function createData({
         if (loaded.has(`${row},${column}`)) continue;
         const unread = node('span', '未读取', 'matrix-unread');
         unread.title = `[${row}][${column}] 不在当前读取窗口中`;
-        unread.style.gridRow = rowTracks.indexOf(row) + 2;
+        unread.style.gridRow = rowTracks.indexOf(row) * 2 + 3;
         unread.style.gridColumn = columnTracks.indexOf(column) + 2;
         grid.append(unread);
       }
@@ -390,19 +452,21 @@ export function createData({
       const prior = priorElements.get(element.coordinates.join(','));
       const confirmed = (prior || priorVariable?.state !== 'ok') && actions.becameKnown(element, prior);
       const cell = node('div', undefined, 'element' + (element.changed || element.added || confirmed ? ' changed' : '') + (element.state !== 'ok' ? ' unknown' : ''));
-      if (isNumericArrayZero(variable, element)) cell.classList.add('zero-value');
+      if (!array && isNumericArrayZero(variable, element)) cell.classList.add('zero-value');
+      const rangeState = membership(element.coordinates[0]);
+      if (rangeState) cell.dataset.rangeState = rangeState;
       cell.dataset.index = element.index;
       cell.dataset.coordinates = element.coordinates.join(',');
       cell.dataset.variableId = variable.id;
       cell.dataset.value = element.value ?? '';
       cell.dataset.valueState = actions.valueState(element);
-      const matches = values.some(value => value !== null) && !outside && values.every((value, axis) => value === null || value === BigInt(element.coordinates[axis]));
-      if (data.kind === 'array') {
-        if (indexPositions.some(item => item.value === BigInt(element.coordinates[0]))) cell.dataset.indexProtected = 'true';
-      }
-      if (matches && data.kind !== 'array') {
+      const sequenceMarkers = indexedSequence ? indexPositions.filter(item => item.value !== null && item.value === BigInt(element.coordinates[0])) : [];
+      const matches = data.kind === 'matrix'
+        ? values.some(value => value !== null) && !outside && values.every((value, axis) => value === null || value === BigInt(element.coordinates[axis]))
+        : sequenceMarkers.length > 0;
+      if (sequenceMarkers.length) cell.dataset.indexProtected = 'true';
+      if (matches) {
         cell.classList.add('indexed');
-        cell.dataset.pointerLabel = values.map((value, axis) => value === null ? '' : `${candidates.find(v => v.id === settings.axes[axis])?.name || (axis ? '列' : '行')} = ${value}`).filter(Boolean).join('；');
         marked = true;
       }
       const index = node('span', element.coordinates.map(v => '[' + v + ']').join(''), 'element-index');
@@ -412,12 +476,12 @@ export function createData({
         value.replaceChildren(...recordFields.map((field, offset) => {
           const fieldValue = node('span', undefined, 'record-field-value');
           fieldValue.title = `${field} = ${element.fieldValues[offset]}`;
-          fieldValue.append(node('span', `${field}：`, 'sr-only'), element.fieldValues[offset]);
+          fieldValue.append(node('span', `${field}：`, 'record-field-name'), element.fieldValues[offset]);
           return fieldValue;
         }));
       }
-      cell.append(index, value);
-      if (data.kind === 'array' && !recordFields) cell.append(index);
+      if (!array) cell.append(index);
+      cell.append(value);
       if (data.kind === 'string' && element.state === 'ok') {
         const character = String(element.value ?? '').match(/^\s*([+-]?\d+)\s+('.*')$/s);
         if (character) {
@@ -429,13 +493,16 @@ export function createData({
       if (element.state !== 'ok' && element.note?.startsWith('读取失败')) cell.querySelector('.element-value').textContent = '读取失败';
       if (element.added) cell.title = `本步新增；当前：${element.value}`;else if (element.changed) cell.title = `上一步：${element.previousValue}；当前：${element.value}`;else if (confirmed) cell.title = `${actions.valueText(prior)} → ${element.value}`;
       CellAccess.mark(cell, element.coordinates, access);
+      const slot = wrapCell(cell, index);
       if (data.kind === 'matrix') {
-        cell.style.gridRow = rowTracks.indexOf(element.coordinates[0]) + 2;
-        cell.style.gridColumn = columnTracks.indexOf(element.coordinates[1]) + 2;
+        slot.style.gridRowStart = rowTracks.indexOf(element.coordinates[0]) * 2 + 2;
+        slot.style.gridColumn = columnTracks.indexOf(element.coordinates[1]) + 2;
+        if (matches) addIndexBadges(cell, matrixMarkers);
       }
       rendered.push({
         element,
-        cell
+        cell,
+        slot
       });
     }
     // 折叠只依据本次实际读取的相邻元素，不推断窗口外的值，也不遮挡读写和下标。
@@ -447,7 +514,7 @@ export function createData({
     for (let start = 0; start < rendered.length;) {
       let end = start + 1;
       if (data.kind !== 'matrix' && data.kind !== 'string' && foldable(rendered[start])) {
-        while (end < rendered.length && foldable(rendered[end]) && rendered[end].element.index === rendered[end - 1].element.index + 1 && rendered[end].element.value === rendered[start].element.value) end++;
+        while (end < rendered.length && foldable(rendered[end]) && rendered[end].element.index === rendered[end - 1].element.index + 1 && rendered[end].element.value === rendered[start].element.value && rendered[end].cell.dataset.rangeState === rendered[start].cell.dataset.rangeState) end++;
       }
       if (end - start >= 6) {
         const first = rendered[start + 1].element.coordinates[0];
@@ -461,23 +528,26 @@ export function createData({
         fold.title = description;
         fold.setAttribute('aria-label', description);
         fold.setAttribute('aria-expanded', String(expanded));
-        fold.append(node('span', `[${first}…${last}]`, 'element-index'), node('span', '⋯', 'fold-symbol'));
+        if (array && rendered[start].cell.dataset.rangeState) fold.dataset.rangeState = rendered[start].cell.dataset.rangeState;
+        const index = node('span', `[${first}…${last}]`, 'element-index');
+        if (!array) fold.append(index);
+        fold.append(node('span', '⋯', 'fold-symbol'));
         fold.addEventListener('click', () => {
           settings.expandedRuns = expanded ? settings.expandedRuns.filter(key => key !== runKey) : [...settings.expandedRuns, runKey];
           renderData();
         });
-        grid.append(rendered[start].cell, fold);
-        if (expanded) for (let index = start + 1; index < end - 1; index++) grid.append(rendered[index].cell);
-        grid.append(rendered[end - 1].cell);
+        grid.append(rendered[start].slot, wrapCell(fold, index));
+        if (expanded) for (let index = start + 1; index < end - 1; index++) grid.append(rendered[index].slot);
+        grid.append(rendered[end - 1].slot);
       } else {
-        for (let index = start; index < end; index++) grid.append(rendered[index].cell);
+        for (let index = start; index < end; index++) grid.append(rendered[index].slot);
       }
       start = end;
     }
     if (!outside && values.some(value => value !== null) && !marked && data.state === 'ok') marker.append(' → 位于当前窗口之外');
     scroll.append(grid);
     content.append(scroll);
-    if (grid.querySelector('.indexed')) grid.classList.add('has-pointer');
+    if (indexedSequence) drawMarkers(card, variable, indexPositions, offset => changeWindow(variable.id, offset, data.limit, { locate: true }));
     if (!data.elements.length) content.append(node('p', data.state === 'ok' ? '当前容器为空。' : data.note || '无法可靠读取元素。', 'empty'));
     return card;
   }

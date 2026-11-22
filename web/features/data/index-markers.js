@@ -1,14 +1,5 @@
 import { node } from '../../shared/dom.js';
 
-const layouts = new Map();
-const resizeObserver = new ResizeObserver(entries => {
-  for (const { target } of entries) layouts.get(target)?.();
-});
-export function clearIndexLayouts() {
-  resizeObserver.disconnect();
-  layouts.clear();
-}
-
 const palette = ['#007f83', '#8555c4', '#bd356d', '#336dc1', '#867000', '#a44b23', '#477c35'];
 export function isIndexCandidate(variable) {
   const type = variable.type.replace(/\b(?:const|volatile)\b/g, '').trim().replace(/\s+/g, ' ');
@@ -59,13 +50,6 @@ export function indexChoices(settings, candidates, rerender) {
   }
   return controls;
 }
-const svgNS = 'http://www.w3.org/2000/svg';
-function svg(tag, attrs, text) {
-  const element = document.createElementNS(svgNS, tag);
-  for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
-  if (text !== undefined) element.textContent = text;
-  return element;
-}
 export function markerValues(snapshot, settings) {
   settings.indexMetadata ||= {};
   return settings.axes.map(id => {
@@ -76,8 +60,23 @@ export function markerValues(snapshot, settings) {
     return { id, variable, value: variable?.state === 'ok' ? parse(variable.value) : null };
   });
 }
+export function addIndexBadges(cell, markers) {
+  const group = node('div', undefined, 'index-pointer');
+  group.dataset.position = cell.dataset.coordinates;
+  group.dataset.indexId = markers.map(marker => marker.id).join('|');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', `${cell.parentElement.querySelector('.element-index').textContent} 的下标变量`);
+  for (const marker of markers) {
+    const badge = node('span', marker.variable?.name || '下标变量', 'index-badge');
+    badge.style.setProperty('--index-color', indexColor(marker.variable));
+    group.append(badge);
+  }
+  cell.classList.add('indexed');
+  cell.before(group);
+}
+
 export function drawMarkers(card, variable, markers, locate) {
-  const grid = card.querySelector('.array-strip, .record-array');
+  const grid = card.querySelector('.array-grid');
   const data = variable.data;
   const lower = BigInt(data.lowerBounds[0] || 0);
   const upper = lower + BigInt(data.total);
@@ -95,8 +94,8 @@ export function drawMarkers(card, variable, markers, locate) {
     const color = indexColor(marker.variable);
     const cell = cells.get(position);
     if (cell) {
-      if (!targets.has(position)) targets.set(position, { position, cell, members: [] });
-      targets.get(position).members.push({ ...marker, name, color });
+      if (!targets.has(cell)) targets.set(cell, []);
+      targets.get(cell).push(marker);
     } else {
       const outside = marker.value < lower || marker.value >= upper;
       const left = marker.value < BigInt(data.offset) + lower;
@@ -111,82 +110,5 @@ export function drawMarkers(card, variable, markers, locate) {
       (left ? leftHints : rightHints).append(hint);
     }
   }
-  if (grid.classList.contains('record-array')) {
-    for (const { cell, members, position } of targets.values()) {
-      const marker = node('span', undefined, 'index-pointer record-index-marker');
-      marker.dataset.position = position;
-      marker.dataset.indexId = members.map(member => member.id).join('|');
-      marker.title = members.map(member => member.name).join(' · ');
-      marker.setAttribute('aria-label', `${marker.title} 指向 ${position}`);
-      members.forEach((member, offset) => {
-        if (offset) marker.append(' · ');
-        const name = node('span', member.name);
-        name.style.color = member.color;
-        marker.append(name);
-      });
-      cell.classList.add('record-target');
-      cell.querySelector('.element-index').append(marker);
-    }
-    return;
-  }
-  grid.style.minWidth = '';
-  // 预留两层，常见的合并、分离不会让数组上下跳动。
-  const height = markers.length ? 56 : 0;
-  grid.style.paddingTop = `${height + 4}px`;
-  grid.classList.add('multi-index-grid');
-  const layer = svg('svg', { class: 'index-marker-layer', width: grid.scrollWidth, height, 'aria-label': '数组下标位置' });
-  grid.append(layer);
-  const placed = [...targets.values()].map(target => {
-    const group = svg('g', { 'data-index-id': target.members.map(member => member.id).join('|'),
-      'data-position': target.position, class: 'index-pointer', color: target.members[0].color });
-    const label = svg('text', { y: 13, 'text-anchor': 'middle' });
-    target.members.forEach((member, index) => {
-      if (index) label.append(svg('tspan', { fill: 'var(--muted)' }, ' · '));
-      label.append(svg('tspan', { fill: member.color, 'data-index-id': member.id }, member.name));
-    });
-    group.append(label);
-    group.setAttribute('aria-label', target.members.map(member => member.name).join('、') + '的当前位置');
-    layer.append(group);
-    return { ...target, group, label, size: Math.max(16, label.getComputedTextLength()) + 8 };
-  });
-  function layout() {
-    if (!grid.getClientRects().length) return;
-    for (const target of placed) target.size = Math.max(16, target.label.getComputedTextLength()) + 8;
-    const required = placed.reduce((sum, target) => sum + target.size + 6, 0);
-    grid.style.minWidth = '';
-    layer.style.display = 'none';
-    if (required > grid.scrollWidth) grid.style.minWidth = `${required}px`;
-    const width = grid.scrollWidth;
-    layer.setAttribute('width', width);
-    layer.style.display = '';
-    const bounds = grid.getBoundingClientRect();
-    for (const target of placed) {
-      const rect = target.cell.getBoundingClientRect();
-      target.x = rect.left - bounds.left + rect.width / 2;
-    }
-    placed.sort((a, b) => a.x - b.x);
-    const ends = [];
-    for (const target of placed) {
-      target.left = Math.max(0, Math.min(width - target.size, target.x - target.size / 2));
-      let lane = ends.findIndex(end => target.left >= end + 6);
-      if (lane === -1) lane = ends.length;
-      ends[lane] = target.left + target.size;
-      target.lane = lane;
-    }
-    const reserved = markers.length ? Math.max(height, 34 + Math.max(0, ends.length - 1) * 22) : 0;
-    layer.setAttribute('height', reserved);
-    grid.style.paddingTop = `${reserved + 4}px`;
-    for (const target of placed) {
-      const center = target.left + target.size / 2;
-      target.label.setAttribute('x', center);
-      target.label.setAttribute('y', 13 + target.lane * 22);
-      target.group.querySelector('path')?.remove();
-      target.group.prepend(svg('path', { d: `M ${target.x} ${18 + target.lane * 22} L ${target.x} ${reserved - 3} m -3 -4 l 3 4 l 3 -4`,
-        fill: 'none', stroke: 'currentColor', 'stroke-width': 1.35, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-    }
-  }
-  layout();
-  const scroll = card.querySelector('.structure-scroll');
-  layouts.set(scroll, layout);
-  resizeObserver.observe(scroll);
+  for (const [cell, members] of targets) addIndexBadges(cell, members);
 }

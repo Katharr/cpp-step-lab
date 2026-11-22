@@ -189,21 +189,38 @@ const errors = [];
       }
       await action('stop');
     });
-    await check('零值语义：数值零变灰，未知值和字符零不误标，变化与下标仍清楚', async () => {
+    await check('有效范围：可绑定 n，有效零不变灰，范围外非零也变灰，历史还原范围', async () => {
       await action('start', '/api/start');
-      assert.equal(await card('a').locator('[data-index="0"] .zero-value').count() + await card('a').locator('[data-index="0"].zero-value').count(), 1);
-      assert.equal(await card('a').locator('[data-index="1"] .zero-value, [data-index="1"].zero-value').count(), 0);
+      const summary = card('a').locator('.range-options > summary');
+      await summary.click();
+      await card('a').getByLabel('a 有效范围终点', { exact: true }).fill('n');
+      await card('a').getByRole('button', { name: '应用有效范围' }).click();
+      assert.match(await summary.textContent(), /待确认/);
+      assert.equal(await card('a').locator('.element[data-range-state]').count(), 0);
       assert.equal(await card('s').locator('.zero-value').count(), 0, '字符 0 不代表数值零');
       await card('a').locator('.multi-index-controls').evaluate(n => n.open = true);
       await card('a').getByLabel('关联下标 i', {exact:true}).check();
       await action('next');
+      assert.match(await summary.textContent(), /\[1…3\]/);
+      const style = index => card('a').locator(`.element[data-index="${index}"]`).evaluate(element => ({ value: element.textContent, background: getComputedStyle(element).backgroundColor }));
+      const inside = await style(3);
+      const outside = await style(4);
+      assert.equal(inside.value, '0');
+      assert.equal(outside.value, '4');
+      assert.notEqual(inside.background, outside.background);
+      assert.equal((await style(0)).background, outside.background);
+      assert.equal(await card('a').locator('[data-index="3"] + .array-index-tab .element-index').textContent(), '[3]');
       const cell = card('a').locator('[data-index="0"]');
       assert.match(await cell.getAttribute('class'), /changed/);
       assert.equal(await card('a').locator('.index-pointer:not(.index-ghost)[data-position="0"]').count(), 1);
       assert.match(await card('a').locator('.index-pointer:not(.index-ghost)').textContent(), /^i$/);
       const contrast = await cell.evaluate((element) => ({ outline: getComputedStyle(element).outlineStyle, border: getComputedStyle(element).borderStyle, title: element.title }));
-      assert.equal(await card('a').locator('.index-pointer path').count(), 1, '独立箭头保留下标标识');
+      assert.equal(await card('a').locator('.index-pointer .index-badge').count(), 1, '独立徽章保留下标标识');
       assert.match(contrast.title, /上一步.*1.*当前.*0/);
+      await page.locator('#history-prev').click();
+      assert.match(await summary.textContent(), /待确认/);
+      await page.locator('#history-latest').click();
+      assert.match(await summary.textContent(), /\[1…3\]/);
     });
     await check('展示前几个：窗口从零开始且不执行代码，窗口外关联提示与课例持久化', async () => {
       const before = await page.locator('#history-count').textContent();
@@ -225,11 +242,13 @@ const errors = [];
       assert.equal(await card('a').getByRole('button', {name:'定位下标 j',exact:true}).count(), 1);
       const saved = await saveCase();
       assert.equal(saved.display.dataSettings.find((setting) => setting.id === 'a').prefixLimit, 3);
+      assert.deepEqual(saved.display.dataSettings.find((setting) => setting.id === 'a').validRange, { start: '1', end: 'n' });
       await action('stop');
       await page.locator('#case-file').setInputFiles({ name: '课堂外观.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(saved)) });
       await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('已载入'));
       const restored = await saveCase();
       assert.equal(restored.display.dataSettings.find((setting) => setting.id === 'a').prefixLimit, 3);
+      assert.deepEqual(restored.display.dataSettings.find((setting) => setting.id === 'a').validRange, { start: '1', end: 'n' });
     });
     await check('执行主题、历史回看和刷新持久：主题变化不改变代码或快照', async () => {
       await action('start', '/api/start');
@@ -259,6 +278,73 @@ const errors = [];
     page = await context.newPage();
     await page.goto(base);
     await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+    await check('真实 GCC/GDB：按已写入下标自动标记，手动有效范围可覆盖并恢复自动', async () => {
+      await theme('light');
+      await page.locator('#source').fill('int a[23005]; // a：数据\nint main() {\n    int m = 5; // m：数据个数\n    a[1] = 0;\n    a[m - 2] = 7;\n    a[1] = 0;\n    a[0] = 8;\n    int q = a[2]; // q：读到的值\n    return q;\n}\n');
+      await page.locator('#stdin').fill('');
+      let snapshot = await action('start', '/api/start');
+      const array = card('a');
+      const summary = array.locator('.range-options > summary');
+      const cell = index => array.locator(`.element[data-index="${index}"]`);
+      const written = () => array.locator('.element[data-range-state="written"]').evaluateAll(cells => cells.map(cell => cell.dataset.index));
+      const gray = array.locator('.element[data-range-state="outside"]');
+      const initialHistory = await page.locator('#history-slider').inputValue();
+      assert.match(await summary.textContent(), /暂无写入/);
+      let firstWrite;
+      for (let index = 0; index < 16 && snapshot.line !== 9 && snapshot.status === 'paused'; index++) {
+        snapshot = await action('next');
+        if (!firstWrite && (await written()).length) {
+          firstWrite = await page.locator('#history-slider').inputValue();
+          assert.deepEqual(await written(), ['1'], '同值写入 0 也会标记');
+        }
+      }
+      assert.ok(firstWrite);
+      assert.equal(snapshot.line, 9);
+      assert.match(await summary.textContent(), /已写入 3 格/);
+      assert.deepEqual(await written(), ['0', '1', '3'], '读过但没有写过的 2 不加档签，重复写 1 不增加计数');
+      assert.equal(await cell(1).getAttribute('data-value'), '0');
+      assert.equal(await cell(2).getAttribute('data-range-state'), null);
+      assert.equal(await gray.count(), 0);
+      assert.notEqual(await cell(1).locator('..').locator('.element-index').evaluate(index => getComputedStyle(index).fontWeight),
+        await cell(2).locator('..').locator('.element-index').evaluate(index => getComputedStyle(index).fontWeight));
+      await array.screenshot({ path: path.join(output, 'real-array-written-indices.png') });
+      const history = index => page.locator('#history-slider').evaluate((slider, index) => {
+        slider.value = index;
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+      }, index);
+      await history(firstWrite);
+      assert.deepEqual(await written(), ['1'], '历史不显示之后写入的下标');
+      await history(initialHistory);
+      assert.deepEqual(await written(), []);
+      await page.locator('#history-latest').click();
+      assert.deepEqual(await written(), ['0', '1', '3']);
+      await reveal('[data-structure="a"] [data-prefix-limit]');
+      await array.getByLabel('a 展示前几个元素', { exact: true }).fill('3');
+      const pending = page.waitForResponse(response => response.url() === base + '/api/window');
+      await array.getByRole('button', { name: /展示前.*个/ }).click();
+      await pending;
+      await page.waitForFunction(() => document.querySelector('[data-structure="a"] .window-options > summary').textContent.includes('0–2'));
+      assert.deepEqual(await written(), ['0', '1']);
+      assert.match(await summary.textContent(), /已写入 3 格/, '统计不受读取窗口限制');
+      await summary.click();
+      await array.getByLabel('a 有效范围终点', { exact: true }).fill('m');
+      await array.getByRole('button', { name: '应用有效范围' }).click();
+      assert.match(await summary.textContent(), /\[1…5\]/);
+      assert.equal(await cell(0).getAttribute('data-value'), '8');
+      assert.equal(await cell(0).getAttribute('data-range-state'), 'outside', '手动范围优先，即使已写入也会变灰');
+      assert.equal(await cell(2).getAttribute('data-range-state'), 'inside', '未写过的零值只要在范围内就不变灰');
+      assert.notEqual(await cell(0).evaluate(tile => getComputedStyle(tile).backgroundColor), await cell(2).evaluate(tile => getComputedStyle(tile).backgroundColor));
+      await array.screenshot({ path: path.join(output, 'real-array-manual-range.png') });
+      await summary.click();
+      await array.getByRole('button', { name: '恢复自动标记' }).click();
+      assert.deepEqual(await written(), ['0', '1']);
+      assert.equal(await gray.count(), 0);
+      const newRun = await action('restart', '/api/start');
+      assert.notEqual(newRun.runId, snapshot.runId);
+      assert.match(await summary.textContent(), /暂无写入/);
+      assert.deepEqual(await written(), []);
+      await action('stop');
+    });
     await check('真实 GCC/GDB：数组零值、前缀窗口与单步变化', async () => {
       if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
     await page.locator('#source').fill('int main() {\n    int a[12] = {}; // a：零值数组\n    a[1] = 7;\n    return 0;\n}\n');
@@ -268,7 +354,11 @@ const errors = [];
         snapshot = await action('next');
       }
       assert.equal(await card('a').locator('.element').count(), 12);
-      assert.equal(await card('a').locator('.zero-value').count(), 12);
+      assert.equal(await card('a').locator('.zero-value, .element[data-range-state]').count(), 0, '未设置有效范围时不把零误标为范围外');
+      await card('a').locator('.range-options > summary').click();
+      await card('a').getByLabel('a 有效范围终点', { exact: true }).fill('3');
+      await card('a').getByRole('button', { name: '应用有效范围' }).click();
+      assert.deepEqual(await card('a').locator('.element[data-range-state="inside"]').evaluateAll(cells => cells.map(cell => cell.dataset.value)), ['0', '0', '0']);
       const initialized = { step: snapshot.step, line: snapshot.line };
       await reveal('[data-structure="a"] [data-prefix-limit]');
       await card('a').getByLabel('a 展示前几个元素', { exact: true }).fill('3');
@@ -304,7 +394,8 @@ const errors = [];
         assert.equal(array.data.limit, 3);
         assert.equal(array.data.hidden, 9);
         await page.waitForFunction(() => document.querySelector('[data-structure="a"]').querySelectorAll('.element').length === 3);
-        assert.equal(await card('a').locator('.zero-value').count(), 3);
+        assert.deepEqual(await card('a').locator('.element[data-range-state="inside"]').evaluateAll(cells => cells.map(cell => cell.dataset.index)), ['1', '2']);
+        assert.equal(await card('a').locator('.element[data-index="0"][data-range-state="outside"]').count(), 1);
         assert.match(await card('a').locator('.window-info').textContent(), /已隐藏 9/);
         assert.equal(await card('a').getByLabel('a 展示前几个元素', { exact: true }).inputValue(), '3');
         return current;
@@ -370,7 +461,7 @@ const errors = [];
     assert.deepEqual(errors, []);
   } finally {
     await context.close(); await browser.close();
-    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ status: checks.length === 8 && !errors.length ? 'passed' : 'failed', checks, pageErrors: errors, checkedAt: new Date().toISOString() }, null, 2));
+    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ status: checks.length === 9 && !errors.length ? 'passed' : 'failed', checks, pageErrors: errors, checkedAt: new Date().toISOString() }, null, 2));
   }
   console.log('课堂外观验收全部通过：' + checks.length + ' 项');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -1,109 +1,91 @@
-// 下标合并与分离时只显示当前位置，标签与数组基线保持稳定。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
 const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
+
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CODE_LAB_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+  const names = ['i', 'j', 'k', 'l', 'm', 'p', 'long_index_identifier_that_exceeds_the_cell_width'];
   let step = 0;
-  const names = ['l', 'r', 'mid', 'p', 'i'];
-  const values = [[1, 1, 1, 2, 2], [0, 0, 9, 9, 9], [0, 0, 0, 0, 0], [2, 6, 10, 10, 10]];
-  const snapshot = () => ({ runId: 'index-layout', status: 'paused', step, line: 1, output: {},
-    frames: [{ id: 'f0', level: 0, function: 'main', user: true }],
-    indexAssociations: { a: names },
-    indexPreviousValues: step ? Object.fromEntries(names.map((id, i) => [id, String(values[step - 1][i])])) : { i: '-1', j: '99' },
-    variables: [...names.map((id, i) => ({ id, name: id, type: 'int', kind: 'local', frame: 0, visible: true, state: 'ok', value: String(values[step][i]), indexColor: i, changed: step > 0 })),
-      { id: 'a', name: 'a', type: 'int [12]', kind: 'local', frame: 0, visible: true, state: 'ok', value: 'array',
-        data: { kind: 'array', shape: [12], lowerBounds: [0], total: 12, offset: 0, limit: 12, hidden: 0, state: 'ok',
-          elements: Array.from({ length: 12 }, (_, i) => ({ index: i, coordinates: [i], state: 'ok', value: String(i) })) } }] });
+  const array = (name, kind, record = false) => ({
+    id: name, name, type: record ? 'Entry [12]' : 'int [12]', kind: 'local', frame: 0, visible: true, state: 'ok', value: name,
+    data: { kind, shape: kind === 'matrix' ? [2, 6] : [12], lowerBounds: kind === 'matrix' ? [0, 0] : [0], total: 12, offset: 0, limit: 12, hidden: 0, state: 'ok',
+      ...(record && { recordFields: ['x', 'y'] }),
+      elements: Array.from({ length: 12 }, (_, index) => ({ index, coordinates: kind === 'matrix' ? [Math.floor(index / 6), index % 6] : [index], state: 'ok', value: String(index + 1), ...(record && { fieldValues: [String(index + 1), '42'] }) }))
+    }
+  });
+  const snapshot = () => ({ runId: 'array-badges', status: 'paused', step, line: 1, output: {},
+    frames: [{ id: 'f0', level: 0, function: 'main', user: true }], indexAssociations: { a: names, vec: names, stu: names },
+    variables: [array('a', 'array'), array('vec', 'vector'), array('stu', 'array', true), array('mat', 'matrix'),
+      ...names.map((name, index) => ({ id: name, name, type: 'int', kind: 'local', frame: 0, visible: true, state: 'ok', value: String(step && index > 1 ? 2 : 1), indexColor: index }))]
+  });
   await page.route('**/api/**', route => {
     const endpoint = new URL(route.request().url()).pathname;
     if (endpoint === '/api/command') step++;
     return route.fulfill({ json: endpoint === '/api/health' ? { status: 'ready' } : snapshot() });
   });
+  const card = name => page.locator(`[data-structure="${name}"]`);
+  const badges = (name, position) => card(name).locator(`[data-position="${position}"] .index-badge`);
+  async function checkLayout(name, position, expected) {
+    assert.deepEqual(await badges(name, position).allTextContents(), expected);
+    const geometry = await badges(name, position).evaluateAll(nodes => {
+      const group = nodes[0].parentElement;
+      const cell = group.nextElementSibling.getBoundingClientRect();
+      return nodes.map(badge => {
+        const rect = badge.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(badge);
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+          inside: rect.left >= cell.left - 1 && rect.right <= cell.right + 1 && rect.bottom <= cell.top,
+          textFits: [...range.getClientRects()].every(text => text.left >= rect.left && text.right <= rect.right && text.top >= rect.top && text.bottom <= rect.bottom),
+          color: getComputedStyle(badge).backgroundColor };
+      });
+    });
+    assert.ok(geometry.every(badge => badge.inside && badge.textFits), '徽章与全文应完整落在对应格子上方');
+    for (const [index, badge] of geometry.entries()) {
+      for (const other of geometry.slice(index + 1)) {
+        assert.ok(badge.right <= other.left || other.right <= badge.left || badge.bottom <= other.top || other.bottom <= badge.top, '徽章不能重叠');
+      }
+    }
+    assert.equal(new Set(geometry.map(badge => badge.color)).size, expected.length);
+    return new Set(geometry.map(badge => badge.top)).size;
+  }
   try {
     await page.goto(base);
-    await page.evaluate(() => localStorage.setItem('code-lab:motion:v1', 'off'));
-    await page.reload();
     await page.locator('#start').click();
-    const card = page.locator('[data-structure="a"]');
-    await card.locator('.index-pointer').first().waitFor();
-    let height;
-    for (let s = 0; s < values.length; s++) {
-      if (s) {
-        await page.locator('#next').click();
-        await page.waitForFunction(s => document.querySelector('#position').textContent.includes(`第 ${s} 步`), s);
-      }
-      const result = await card.evaluate(card => {
-        const labels = [...card.querySelectorAll('.index-pointer text')].map(n => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
-        const arrows = [...card.querySelectorAll('.index-pointer path')].map(n => {
-          const points = n.getAttribute('d').match(/^M ([\d.-]+) ([\d.-]+) L ([\d.-]+) ([\d.-]+)/);
-          const cell = card.querySelector(`[data-coordinates="${n.parentElement.dataset.position}"]`).getBoundingClientRect();
-          const layer = n.closest('svg').getBoundingClientRect();
-          return { start: Number(points[1]), tip: Number(points[3]), error: layer.x + Number(points[3]) - cell.x - cell.width / 2 };
-        });
-        return { labels, arrows, height: card.querySelector('svg').getAttribute('height') };
-      });
-      assert.ok(result.arrows.every(a => Math.abs(a.start - a.tip) < .1), '拥挤标签也不能让箭头倾斜');
-      assert.ok(result.arrows.every(a => Math.abs(a.error) < 1), '每个暂停点的箭头都应对准对应格子的中心');
-      height ??= result.height;
-      assert.equal(result.height, height, '下标重合与分离不能改变数组上方的保留高度');
-      const expected = [...new Set(values[s])].map(value => names.filter((id, i) => values[s][i] === value).join(' · '));
-      assert.equal(result.labels.length, expected.length, '同格下标共用一个箭头');
-      assert.deepEqual(await card.locator('.index-pointer text').allTextContents(), expected, '只显示名字；同格合并后可重新分离');
-      assert.equal(await card.locator('.index-pointer rect').count(), 0, '标签不再绘制外框');
-      assert.equal(await card.locator('.index-pointer path').count(), expected.length);
-      assert.equal(await card.locator('.index-hints').textContent(), '', '旧位置越界也不生成提示');
-      assert.equal(await card.locator('.index-ghost, .index-ghost-hint').count(), 0);
-      if (s === 0) assert.equal(new Set(result.labels.map(r => r.y)).size, 2, '截图中的相邻长标签应分层避让');
-      for (let i = 0; i < result.labels.length; i++) {
-        for (const other of result.labels.slice(i + 1)) {
-          const a = result.labels[i];
-          assert.ok(a.x + a.width <= other.x || other.x + other.width <= a.x || a.y + a.height <= other.y || other.y + other.height <= a.y, '分层后的下标标签不能重叠');
-        }
-      }
-      for (const theme of ['light', 'dark']) {
-        await page.evaluate(t => document.documentElement.dataset.theme = t, theme);
-        assert.equal(await page.locator('[data-variable="i"] .value-cell').evaluate(n => getComputedStyle(n).boxShadow), 'none', '关联色不应给数值区域叠加彩色边框');
-        if (s === 2) {
-          fs.mkdirSync('验收输出/browser/indices', { recursive: true });
-          await page.screenshot({ path: `验收输出/browser/indices/aligned-${theme}.png` });
-        }
-      }
-    }
-    await page.setViewportSize({ width: 700, height: 900 });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    async function aligned() {
-      await page.waitForFunction(() => [...document.querySelectorAll('.index-pointer')].every(pointer => {
-        const cell=pointer.closest('.array-strip').querySelector(`[data-coordinates="${pointer.dataset.position}"]`);
-        const r=cell.getBoundingClientRect(), b=pointer.closest('svg').getBoundingClientRect();
-        const tip=Number(pointer.querySelector('path').getAttribute('d').match(/L ([\d.-]+) [\d.-]+/)[1]);
-        return r.width>0 && Math.abs(b.left+tip-r.left-r.width/2)<1;
-      }));
-    }
-    await aligned();
-    await card.locator(':scope > summary').click();
-    await page.setViewportSize({width:1100,height:900});
-    await card.locator(':scope > summary').click();
-    await aligned();
-    const shortArray = await page.evaluate(async () => {
-      const { drawMarkers, clearIndexLayouts } = await import('/features/data/index-markers.js');
-      const host = document.createElement('div');
-      host.style.cssText = 'width:150px;position:fixed;top:0;left:0';
-      host.innerHTML = '<div class="data-content"><div class="structure-scroll"><div class="array-strip"><div class="element" data-coordinates="0">0</div></div></div></div>';
-      document.body.append(host);
-      drawMarkers(host, { data: { lowerBounds: [0], total: 1, offset: 0 } }, ['i','j','k'].map((id, i) => ({ id, variable: { name: id, indexColor: i }, value: 0n, previous: null })), () => {});
-      const layer = host.querySelector('svg');
-      const result = { width: layer.width.baseVal.value, tip: Number(layer.querySelector('path').getAttribute('d').match(/L ([\d.-]+) [\d.-]+/)[1]), cellCenter: host.querySelector('.element').getBoundingClientRect().left - host.querySelector('.array-strip').getBoundingClientRect().left + host.querySelector('.element').getBoundingClientRect().width/2, labels: [...layer.querySelectorAll('text')].map(n => { const r=n.getBBox(); return {x:r.x,right:r.x+r.width}; }) };
-      clearIndexLayouts(); host.remove(); return result;
+    await card('mat').getByLabel('mat 行下标').selectOption('i');
+    await card('mat').getByLabel('mat 列下标').selectOption('j');
+    const design = (name, position) => card(name).locator(`[data-coordinates="${position}"]`).evaluate(cell => {
+      const header = cell.parentElement.querySelector('.element-index');
+      const style = getComputedStyle(header);
+      return [style.backgroundColor, style.fontFamily, style.fontSize, style.minHeight, style.borderBottomWidth, header.getBoundingClientRect().top >= cell.getBoundingClientRect().bottom];
     });
-    assert.equal(shortArray.labels.length, 1);
-    assert.ok(Math.abs(shortArray.tip-shortArray.cellCenter)<1, '短数组扩宽后箭头仍指向实际格子中心');
-    for (let i = 0; i < shortArray.labels.length; i++) {
-      assert.ok(shortArray.labels[i].x >= 0 && shortArray.labels[i].right <= shortArray.width, '短数组多标签不能越过滚动平面');
-      if (i) assert.ok(shortArray.labels[i].x >= shortArray.labels[i-1].right, '短数组也不能重叠');
+    assert.deepEqual(await design('a', '1'), await design('stu', '1'));
+    assert.equal((await design('a', '1')).at(-1), true);
+    assert.equal((await design('mat', '1,1')).at(-1), false);
+    assert.deepEqual(await design('mat', '1,1'), await design('vec', '1'));
+    assert.equal(await card('vec').locator('.index-status').count(), 0, 'vector 不保留旧的空下标状态行');
+    for (const [width, theme] of [[1440, 'light'], [600, 'dark']]) {
+      await page.setViewportSize({ width, height: 1100 });
+      await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+      assert.ok(await checkLayout('a', '1', names) > 1);
+      assert.ok(await checkLayout('vec', '1', names) > 1);
+      assert.ok(await checkLayout('stu', '1', names) > 1);
+      await checkLayout('mat', '1,1', ['i', 'j']);
+      if (width === 600) assert.ok(await card('stu').locator('.structure-scroll').evaluate(scroll => scroll.scrollWidth > scroll.clientWidth));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      fs.mkdirSync('验收输出/browser/indices', { recursive: true });
+      await card('stu').screenshot({ path: `验收输出/browser/indices/array-badges-${theme}.png` });
     }
-    console.log('通过：拥挤标签分层、箭头竖直、小名字无外框、同格合并/分离、固定高度、短数组与窄屏');
-  } finally { await browser.close(); }
-})().catch(e => { console.error(e); process.exitCode = 1; });
+    await page.locator('#next').click();
+    await page.waitForFunction(() => document.querySelector('#position').textContent.includes('第 1 步'));
+    for (const name of ['a', 'vec', 'stu']) {
+      await checkLayout(name, '1', ['i', 'j']);
+      assert.ok(await checkLayout(name, '2', names.slice(2)) > 1);
+    }
+    console.log('通过：三类数组同款格子，密集徽章与长下标在窄屏完整显示，单步更新位置');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

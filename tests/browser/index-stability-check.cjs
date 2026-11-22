@@ -25,7 +25,7 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
     window.indexAnimations = [];
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (frames, options) {
-      if (this.matches('.index-pointer')) window.indexAnimations.push(frames);
+      if (this.matches('.index-pointer, .index-badge, .moving-pointer')) window.indexAnimations.push(this.textContent);
       return animate.call(this, frames, options);
     };
   });
@@ -35,11 +35,11 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
     const card = page.locator('[data-structure="a"]');
     await card.locator('.index-pointer').waitFor();
     await card.locator('.structure-scroll').evaluate(n => n.scrollLeft = 180);
-    const initial = await card.locator('.index-pointer text').boundingBox();
+    const initial = await card.locator('.index-badge').boundingBox();
     for (let s = 1; s <= 2; s++) {
       await page.locator('#next').click();
       await page.waitForFunction(s => document.querySelector('#position').textContent.includes(`第 ${s} 步`), s);
-      assert.deepEqual(await page.evaluate(() => window.indexAnimations), [], '单步刷新不应让下标播放位移动画（包括下标值不变时）');
+      assert.deepEqual(await page.evaluate(() => window.indexAnimations), [], '单步直接更新徽章，不生成旧指针浮层或显示临时文字');
       assert.equal(await card.locator('.index-pointer').getAttribute('data-position'), s < 2 ? '4' : '5');
       const samples = await card.evaluate(async card => {
         const samples = [];
@@ -47,14 +47,12 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
           await new Promise(requestAnimationFrame);
           const pointer = card.querySelector('.index-pointer');
           const cell = card.querySelector(`[data-coordinates="${pointer.dataset.position}"]`).getBoundingClientRect();
-          const layer = card.querySelector('svg').getBoundingClientRect();
-          const tip = Number(pointer.querySelector('path').getAttribute('d').match(/L ([\d.-]+) [\d.-]+/)[1]);
-          samples.push({ x: pointer.querySelector('text').getBoundingClientRect().x,
-            error: layer.left + tip - cell.left - cell.width / 2 });
+          const badge = pointer.querySelector('.index-badge').getBoundingClientRect();
+          samples.push({ x: badge.x, error: badge.left + badge.width / 2 - cell.left - cell.width / 2 });
         }
         return samples;
       });
-      assert.ok(samples.every(sample => Math.abs(sample.error) < 1), '每帧箭头都应对准当前格子');
+      assert.ok(samples.every(sample => Math.abs(sample.error) < 1), '每帧徽章都应对准当前格子');
       assert.ok(Math.max(...samples.map(sample => sample.x)) - Math.min(...samples.map(sample => sample.x)) < 1, '刷新后标签不能往返跳动');
       if (s === 1) assert.ok(samples.every(sample => Math.abs(sample.x - initial.x) < 1), '下标值不变时保持原位');
     }

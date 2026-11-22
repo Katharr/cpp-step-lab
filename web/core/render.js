@@ -8,10 +8,10 @@ export function createRenderer({
   } = {}) {
     const oldPointers = new Map();
     if (animate && state.previous?.runId === state.snapshot?.runId) {
-      for (const cell of document.querySelectorAll('.element.indexed')) {
+      for (const cell of document.querySelectorAll('.element.indexed[data-pointer-label]')) {
         if (!actions.pointerVisible(cell)) continue;
         const rect = cell.getBoundingClientRect();
-        const label = (cell.dataset.pointerLabel || '').replace(/-?\d+/g, '#');
+        const label = cell.dataset.pointerLabel.replace(/-?\d+/g, '#');
         oldPointers.set(`${cell.dataset.variableId}:${label}`, {
           left: rect.left,
           top: rect.top,

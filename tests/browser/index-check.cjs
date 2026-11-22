@@ -26,7 +26,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../fixtures
     }
     throw Error('未到达 '+text);
   }
-  const positions = () => card.locator('.index-pointer text').allTextContents();
+  const positions = () => card.locator('.index-badge').allTextContents();
   const linked = () => page.locator('.index-variable').evaluateAll(nodes => nodes.map(n=>n.dataset.variable).sort());
   async function openIndices() { const details=card.locator('.multi-index-controls'); if(!await details.evaluate(n=>n.open)) await details.locator('summary').click(); }
   try {
@@ -56,7 +56,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../fixtures
     await openIndices();
     await card.getByRole('button',{name:'固定下标 j',exact:true}).click();
     value = await action('next');
-    assert.equal(await card.locator('.index-pointer[data-position="0"] text').textContent(),'j');
+    assert.equal(await card.locator('.index-pointer[data-position="0"] .index-badge').textContent(),'j');
     assert.equal(await card.locator('[data-coordinates="1"]').getAttribute('data-access'),'write','j+1 的写入颜色不改变 j 箭头位置');
     assert.equal(await card.locator('[data-coordinates="0"]').getAttribute('data-access'),'read');
     await openIndices();
@@ -67,7 +67,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../fixtures
     assert.match(await page.locator('#position').textContent(),new RegExp('第 '+step+' 步'));
     assert.equal(await card.locator('[data-coordinates="75"]').evaluate(n=>{const r=n.getBoundingClientRect(),b=n.closest('.structure-scroll').getBoundingClientRect();return r.left>=b.left&&r.right<=b.right;}),true);
     await page.locator('#history-slider').evaluate((n,v)=>{n.value=v;n.dispatchEvent(new Event('input',{bubbles:true}));},saved);
-    assert.equal(await card.locator('.index-pointer[data-position="0"] text').textContent(),'i');
+    assert.equal(await card.locator('.index-pointer[data-position="0"] .index-badge').textContent(),'i');
     await page.locator('#history-latest').click();
     value = await until('i = -1',value);
     value = await action('next');
@@ -97,7 +97,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../fixtures
     value = await action('start','/api/start');
     value = await until('a[j+1] = a[j]',value);
     assert.deepEqual(await linked(), ['i','m','u'], '课例重跑保留手动固定，并保持取消 j');
-    assert.equal(await card.locator('.index-pointer text').filter({hasText:/^j$/}).count(),0);
+    assert.equal(await card.locator('.index-badge').filter({hasText:/^j$/}).count(),0);
     assert.deepEqual(errors,[]);
     console.log('通过：真实调试阶段切换、固定/取消、位置与访问分离、窗口定位、历史和课例重跑');
   } finally {

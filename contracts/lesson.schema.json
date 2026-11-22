@@ -53,6 +53,14 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "validRange": {
+                "type": "object",
+                "required": ["start", "end"],
+                "properties": {
+                  "start": { "type": "string", "maxLength": 64, "pattern": "^(?:-?[0-9]+|[A-Za-z_][A-Za-z_0-9]*)$" },
+                  "end": { "type": "string", "maxLength": 64, "pattern": "^(?:-?[0-9]+|[A-Za-z_][A-Za-z_0-9]*)$" }
+                }
               }
             }
           }

@@ -69,28 +69,23 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
     assert.equal(await cell('a', 30).getAttribute('data-access'), 'read');
     assert.equal(await cell('a', 31).getAttribute('data-access'), 'write');
     assert.equal(await card('a').locator('.access-read').count(), 1);
-    assert.equal(await cell('a', 4).count(), 0, '上一条的读取格子可以重新折叠，不累积高亮');
+    assert.equal(await cell('a', 4).getAttribute('data-access'), null, '上一步的读取不保留高亮');
+    assert.equal(await cell('a', 5).getAttribute('data-access'), null, '上一步的写入不保留高亮');
+    assert.equal(await cell('a', 5).getAttribute('data-range-state'), 'written', '已写入的格子保留下标档签');
+    assert.equal(await card('a').locator('.repeat-fold[data-fold-range="7,28"]').count(), 1, '相同值可以折叠，但不能跨过已写入的下标');
     const recordGrid = card('stu').locator('.record-array');
     const recordCells = recordGrid.locator('.element[data-coordinates]');
     assert.deepEqual(await cell('stu', 4).locator('.record-field-value').allTextContents(), ['a：4', 'b：8']);
-    assert.equal(await cell('stu', 4).locator('.record-index-marker').textContent(), 'i');
+    assert.equal(await recordGrid.locator('[data-position="4"] .index-badge').textContent(), 'i');
     assert.equal(await cell('stu', 4).getAttribute('data-access'), 'write');
     await recordGrid.locator('.repeat-fold').click();
     assert.deepEqual(await recordCells.evaluateAll(cells => cells.map(cell => Number(cell.dataset.coordinates))), Array.from({ length: 50 }, (_, index) => index));
-    const rails = recordGrid.locator('.record-field-labels');
-    const initialRows = await rails.count();
-    assert.ok(initialRows > 1);
     await page.setViewportSize({ width: 600, height: 1000 });
-    await page.waitForFunction(initial => document.querySelectorAll('.record-field-labels').length > initial, initialRows);
-    assert.equal(await recordGrid.evaluate(grid => grid.scrollWidth <= grid.clientWidth), true);
-    assert.deepEqual(await recordGrid.evaluate(grid => {
-      const cells = [...grid.querySelectorAll('.element')].map(cell => cell.getBoundingClientRect());
-      const followingRow = cells.find(cell => cell.top > cells[0].top);
-      return [cells[1].left - cells[0].right, followingRow.top - cells[0].bottom];
-    }), [4, 24]);
-    assert.equal(await rails.first().textContent(), 'ab');
+    assert.ok(await card('stu').locator('.structure-scroll').evaluate(scroll => scroll.scrollWidth > scroll.clientWidth));
+    assert.equal(await recordCells.evaluateAll(cells => new Set(cells.map(cell => cell.getBoundingClientRect().top)).size), 1, '窄屏保持同一行，横向浏览不重新排格');
+    assert.deepEqual(await cell('stu', 49).locator('.record-field-name').allTextContents(), ['a：', 'b：']);
     assert.deepEqual(errors, []);
-    console.log('通过：读写、折叠、字符编码和结构体格带的响应式布局');
+    console.log('通过：读写、折叠、字符编码和结构体数组横向浏览');
   } finally {
     await browser.close();
   }

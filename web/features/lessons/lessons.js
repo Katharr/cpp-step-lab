@@ -82,7 +82,8 @@ export function createLessons({
         manualIndices: [...(value.manualIndices || value.axes || [])],
         excludedIndices: [...(value.excludedIndices || [])],
         prefixLimit: value.prefixLimit,
-        prefixApplied: Boolean(value.prefixApplied)
+        prefixApplied: Boolean(value.prefixApplied),
+        validRange: value.validRange
       }))
     };
   }
@@ -144,13 +145,16 @@ export function createLessons({
     for (const item of display.dataSettings || []) {
       if (item && typeof item.id === 'string') {
         const prefixLimit = Number.isInteger(item.prefixLimit) && item.prefixLimit >= 1 && item.prefixLimit <= 200 ? item.prefixLimit : 50;
+        const bound = value => typeof value === 'string' && value.length <= 64 && /^(?:-?\d+|[A-Za-z_]\w*)$/.test(value);
+        const validRange = item.validRange;
         state.dataSettings.set(item.id, {
           open: Boolean(item.open),
           axes: Array.isArray(item.axes) ? [...item.axes] : [],
           manualIndices: Array.isArray(item.manualIndices) ? [...item.manualIndices] : (Array.isArray(item.axes) ? [...item.axes] : []),
           excludedIndices: Array.isArray(item.excludedIndices) ? [...item.excludedIndices] : [],
           prefixLimit,
-          prefixApplied: Boolean(item.prefixApplied)
+          prefixApplied: Boolean(item.prefixApplied),
+          validRange: bound(validRange?.start) && bound(validRange?.end) ? { start: validRange.start, end: validRange.end } : undefined
         });
       }
     }
