@@ -29,8 +29,17 @@ def element(value, index, coordinates, fields=()):
     return item
 
 
+def matrix_page(shape, budget):
+    rows, columns = shape
+    # 宽矩阵优先留出两行，让同一列的上下对应关系可见。
+    width = min(columns, max(1, budget // 2))
+    height = min(rows, max(1, budget // width))
+    return {"rowOffset": 0, "columnOffset": 0,
+            "rows": height, "columns": min(columns, budget // height)}
+
+
 def describe(value, window):
-    """窗口按行优先的线性下标定位；始终只解引用窗口内元素。"""
+    """按真实坐标读取有界窗口，元素保留行优先的线性下标。"""
     kind = value.type.strip_typedefs()
     if kind.code in (gdb.TYPE_CODE_REF, gdb.TYPE_CODE_RVALUE_REF):
         value = value.referenced_value()
@@ -98,13 +107,27 @@ def describe(value, window):
             return None
         if total < 0 or total > 2 ** 53 - 1:
             raise gdb.error("元素数量异常，未读取")
-        offset = min(max(0, window.get("offset", 0)), max(0, total - 1))
-        view.update(total=total, offset=offset)
+        view["total"] = total
+        rectangle = window.get("matrixWindow")
+        if total and view["kind"] == "matrix" and "offset" not in window:
+            height, width = view["shape"]
+            rectangle = rectangle or matrix_page(view["shape"], view["limit"])
+            row = rectangle["rowOffset"]
+            column = rectangle["columnOffset"]
+            row_end = min(height, row + rectangle["rows"])
+            column_end = min(width, column + rectangle["columns"])
+            view.update(matrixWindow=rectangle, offset=row * width + column,
+                        limit=rectangle["rows"] * rectangle["columns"])
+            indices = (r * width + c for r in range(row, row_end) for c in range(column, column_end))
+        else:
+            offset = min(max(0, window.get("offset", 0)), max(0, total - 1))
+            view["offset"] = offset
+            indices = range(offset, min(total, offset + view["limit"]))
         if total:
             first, _ = read(0)
             view["storageBase"] = str(int(first.address)) if first.address is not None else None
             view["elementSize"] = int(first.type.sizeof)
-        for index in range(offset, min(total, offset + view["limit"])):
+        for index in indices:
             try:
                 current, coords = read(index)
                 item = element(current, index, coords, view.get("recordFields", ()))

@@ -37,7 +37,11 @@ export function createExecution({
     $('editor-lock').textContent = lockReason ? '🔒 ' + lockReason : '可编辑';
     $('editor-lock').title = lockReason;
     actions.renderInput();
-    for (const control of document.querySelectorAll('.window-controls input, .window-controls button')) control.disabled = !active || !atLatest || locked || state.playing;
+    for (const control of document.querySelectorAll('.window-controls input, .window-controls button')) {
+      const matrix = control.closest('.matrix-window-controls');
+      const canBrowse = matrix ? Boolean(state.snapshot) && !state.uncertain : active && atLatest;
+      control.disabled = !canBrowse || locked || state.playing || control.dataset.windowBoundary === 'true';
+    }
     $('reconnect').disabled = locked;
     if (state.starting) $('status').textContent = '正在编译与启动…';else if (state.stopping) $('status').textContent = '正在停止…';else if (state.playing) $('status').textContent = '正在播放';else if (state.historyIndex >= 0 && state.historyIndex < state.history.length - 1) $('status').textContent = '正在回看';else if (state.busy) $('status').textContent = '正在执行…';else if (state.uncertain) $('status').textContent = '连接中断';else $('status').textContent = statusText[state.snapshot?.status || 'idle'] || '操作未完成';
     $('status').dataset.state = !state.starting && !state.stopping && state.historyIndex >= 0 && state.historyIndex < state.history.length - 1 ? 'history' : state.uncertain || /error|timeout|limit/.test(state.snapshot?.status || '') ? 'error' : state.snapshot?.status || 'idle';

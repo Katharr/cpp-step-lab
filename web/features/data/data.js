@@ -33,7 +33,7 @@ export function createData({
         if (settings[key]) settings[key] = settings[key].map(id => id ? (result.variables || []).find(item => presentationKey(item.id) === presentationKey(id))?.id || id : '');
       }
       if (preset.prefixApplied && variable.data.state === 'ok' && result.status === 'paused' && !state.restoredPrefixWindows.has(variable.id)) {
-        if (variable.data.offset !== 0 || variable.data.limit !== preset.prefixLimit) {
+        if (variable.data.matrixWindow || variable.data.offset !== 0 || variable.data.limit !== preset.prefixLimit) {
           result = await client.request('/api/window', {
             sessionId: client.sessionId,
             runId: result.runId,
@@ -221,6 +221,129 @@ export function createData({
     options.append(form);
     return options;
   }
+  function label(text, control) {
+    const result = node('label', text);
+    result.append(control);
+    return result;
+  }
+  function linearWindowOptions(variable, settings) {
+    const data = variable.data;
+    const windowControls = node('form', undefined, 'window-controls');
+    const offset = node('input');
+    offset.type = 'number';
+    offset.min = '0';
+    offset.max = String(Number.MAX_SAFE_INTEGER);
+    offset.step = '1';
+    offset.value = data.offset;
+    offset.setAttribute('aria-label', variable.name + ' 窗口起点');
+    const limit = node('input');
+    limit.type = 'number';
+    limit.min = '1';
+    limit.max = '200';
+    limit.step = '1';
+    limit.value = data.limit;
+    limit.setAttribute('aria-label', variable.name + ' 窗口大小');
+    const prefixControls = node('form', undefined, 'window-controls prefix-controls');
+    const prefix = node('input');
+    prefix.type = 'number';
+    prefix.min = '1';
+    prefix.max = '200';
+    prefix.step = '1';
+    prefix.value = settings.prefixLimit;
+    prefix.dataset.prefixLimit = '';
+    prefix.setAttribute('aria-label', variable.name + ' 展示前几个元素');
+    const prefixApply = node('button', `展示前 ${settings.prefixLimit} 个`);
+    prefixApply.type = 'submit';
+    prefix.addEventListener('input', () => {
+      const count = Number(prefix.value);
+      if (Number.isInteger(count) && count >= 1 && count <= 200) {
+        settings.prefixLimit = count;
+        prefixApply.textContent = `展示前 ${count} 个`;
+      }
+    });
+    prefixControls.append(label('展示前 ', prefix), node('span', '个元素'), prefixApply);
+    prefixControls.addEventListener('submit', event => {
+      event.preventDefault();
+      changeWindow(variable.id, { offset: 0, limit: Number(prefix.value) }, {
+        prefix: true
+      });
+    });
+    const apply = node('button', '应用窗口');
+    apply.type = 'submit';
+    windowControls.append(label('起点 ', offset), label('数量 ', limit), apply);
+    for (const [text, start] of [['上一段', Math.max(0, data.offset - data.limit)], ['下一段', data.offset + data.limit]]) {
+      const button = node('button', text);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        if (start < data.total) changeWindow(variable.id, { offset: start, limit: data.limit });
+      });
+      windowControls.append(button);
+    }
+    windowControls.addEventListener('submit', event => {
+      event.preventDefault();
+      changeWindow(variable.id, { offset: Number(offset.value), limit: Number(limit.value) });
+    });
+    const windowOptions = node('details', undefined, 'window-options');
+    windowOptions.open = Boolean(settings.windowOpen);
+    const rangeLabel = data.elements.length ? `范围 ${data.offset}–${data.offset + data.elements.length - 1}` : '范围：暂无已读取元素';
+    windowOptions.append(node('summary', rangeLabel), prefixControls, windowControls);
+    return windowOptions;
+  }
+  function matrixWindowOptions(variable, settings) {
+    const { matrixWindow, shape, lowerBounds } = variable.data;
+    const { rowOffset, columnOffset, rows, columns } = matrixWindow;
+    const origins = [rowOffset, columnOffset];
+    const sizes = [rows, columns];
+    const axes = ['行', '列'];
+    const range = axes.map((axis, i) => {
+      const start = lowerBounds[i] + origins[i];
+      const end = lowerBounds[i] + Math.min(shape[i], origins[i] + sizes[i]) - 1;
+      return `${axis} ${start === end ? start : `${start}–${end}`}`;
+    }).join(' · ');
+    if (rowOffset === 0 && columnOffset === 0 && shape[0] <= rows && shape[1] <= columns) {
+      return node('span', range, 'window-options');
+    }
+    const details = node('details', undefined, 'window-options');
+    details.open = Boolean(settings.windowOpen);
+    const form = node('form', undefined, 'window-controls matrix-window-controls');
+    const jump = (row, column) => changeWindow(variable.id, {
+      matrixWindow: { ...matrixWindow, rowOffset: row, columnOffset: column }
+    }, { locate: true });
+    const inputs = axes.map((axis, i) => {
+      const input = node('input');
+      input.type = 'number';
+      input.required = true;
+      input.min = String(lowerBounds[i]);
+      input.max = String(lowerBounds[i] + shape[i] - 1);
+      input.value = String(lowerBounds[i] + origins[i]);
+      input.setAttribute('aria-label', `${variable.name} ${axis}起点`);
+      form.append(label(`${axis}起点 `, input));
+      return input;
+    });
+    const apply = node('button', '跳转');
+    apply.type = 'submit';
+    form.append(apply);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      jump(...inputs.map((input, i) => input.valueAsNumber - lowerBounds[i]));
+    });
+    for (const [i, axis] of axes.entries()) {
+      for (const [direction, name] of [[-1, '上'], [1, '下']]) {
+        const button = node('button', `${name}几${axis}`);
+        button.type = 'button';
+        const start = origins[i] + direction * sizes[i];
+        button.dataset.windowBoundary = String(direction < 0 ? origins[i] === 0 : start >= shape[i]);
+        button.addEventListener('click', () => {
+          const next = origins.slice();
+          next[i] = Math.max(0, start);
+          jump(...next);
+        });
+        form.append(button);
+      }
+    }
+    details.append(node('summary', range), form);
+    return details;
+  }
   function dataView(variable, candidates, written) {
     const data = variable.data;
     const settings = state.dataSettings.get(variable.id) || {
@@ -257,72 +380,8 @@ export function createData({
     const content = node('div', undefined, 'data-content');
     card.append(content);
     if (data.note && data.kind !== 'string') content.append(node('p', data.note, 'data-note'));
-    const windowControls = node('form', undefined, 'window-controls');
-    const offset = node('input');
-    offset.type = 'number';
-    offset.min = '0';
-    offset.max = String(Number.MAX_SAFE_INTEGER);
-    offset.step = '1';
-    offset.value = data.offset;
-    offset.setAttribute('aria-label', variable.name + ' 窗口起点');
-    const limit = node('input');
-    limit.type = 'number';
-    limit.min = '1';
-    limit.max = '200';
-    limit.step = '1';
-    limit.value = data.limit;
-    limit.setAttribute('aria-label', variable.name + ' 窗口大小');
-    const label = (text, control) => {
-      const result = node('label', text);
-      result.append(control);
-      return result;
-    };
-    const prefixControls = node('form', undefined, 'window-controls prefix-controls');
-    const prefix = node('input');
-    prefix.type = 'number';
-    prefix.min = '1';
-    prefix.max = '200';
-    prefix.step = '1';
-    prefix.value = settings.prefixLimit;
-    prefix.dataset.prefixLimit = '';
-    prefix.setAttribute('aria-label', variable.name + ' 展示前几个元素');
-    const prefixApply = node('button', `展示前 ${settings.prefixLimit} 个`);
-    prefixApply.type = 'submit';
-    prefix.addEventListener('input', () => {
-      const count = Number(prefix.value);
-      if (Number.isInteger(count) && count >= 1 && count <= 200) {
-        settings.prefixLimit = count;
-        prefixApply.textContent = `展示前 ${count} 个`;
-      }
-    });
-    prefixControls.append(label('展示前 ', prefix), node('span', '个元素'), prefixApply);
-    prefixControls.addEventListener('submit', event => {
-      event.preventDefault();
-      changeWindow(variable.id, 0, Number(prefix.value), {
-        prefix: true
-      });
-    });
-    const apply = node('button', '应用窗口');
-    apply.type = 'submit';
-    windowControls.append(label('起点 ', offset), label('数量 ', limit), apply);
-    for (const [text, start] of [['上一段', Math.max(0, data.offset - data.limit)], ['下一段', data.offset + data.limit]]) {
-      const button = node('button', text);
-      button.type = 'button';
-      button.addEventListener('click', () => {
-        if (start < data.total) changeWindow(variable.id, start, data.limit);
-      });
-      windowControls.append(button);
-    }
-    windowControls.addEventListener('submit', event => {
-      event.preventDefault();
-      changeWindow(variable.id, Number(offset.value), Number(limit.value));
-    });
-    const windowOptions = node('details', undefined, 'window-options');
-    windowOptions.open = Boolean(settings.windowOpen);
-    const rangeLabel = data.elements.length ? `范围 ${data.offset}–${data.offset + data.elements.length - 1}` : '范围：暂无已读取元素';
-    windowOptions.append(node('summary', rangeLabel), prefixControls, windowControls);
     const tools = node('div', undefined, 'data-tools');
-    tools.append(windowOptions);
+    tools.append(data.matrixWindow ? matrixWindowOptions(variable, settings) : linearWindowOptions(variable, settings));
     if (array) {
       const summary = range?.label ?? `有效范围 · ${written?.size ? `已写入 ${written.size} 格` : '暂无写入'}`;
       tools.append(arrayRangeControls(variable, settings, summary, label));
@@ -547,7 +606,7 @@ export function createData({
     if (!outside && values.some(value => value !== null) && !marked && data.state === 'ok') marker.append(' → 位于当前窗口之外');
     scroll.append(grid);
     content.append(scroll);
-    if (indexedSequence) drawMarkers(card, variable, indexPositions, offset => changeWindow(variable.id, offset, data.limit, { locate: true }));
+    if (indexedSequence) drawMarkers(card, variable, indexPositions, offset => changeWindow(variable.id, { offset, limit: data.limit }, { locate: true }));
     if (!data.elements.length) content.append(node('p', data.state === 'ok' ? '当前容器为空。' : data.note || '无法可靠读取元素。', 'empty'));
     return card;
   }
@@ -558,12 +617,13 @@ export function createData({
     const scroll = card?.querySelector('.structure-scroll');
     if (scroll) scroll.scrollLeft = scroll.scrollTop = 0;
   }
-  async function changeWindow(variableId, offset, limit, {
+  async function changeWindow(variableId, window, {
     prefix = false,
     locate = false
   } = {}) {
     if (state.busy || state.stopping || state.playing || !state.snapshot || state.uncertain) return;
-    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 200) {
+    const { offset, limit, matrixWindow } = window;
+    if (!matrixWindow && (!Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 200)) {
       notice('窗口起点须为非负整数，数量须为 1–200。');
       return;
     }
@@ -574,14 +634,30 @@ export function createData({
       if (!variable?.data) return;
       const data = variable.data;
       const cache = snapshot.observations?.[variableId] || Object.fromEntries(data.elements.map(item => [item.coordinates.join(','), item]));
-      data.offset = Math.min(offset, Math.max(0, data.total - 1));
-      data.limit = limit;
       data.elements = [];
-      for (let index = data.offset; index < Math.min(data.total, data.offset + limit); index++) {
-        const coordinates = data.shape.length === 2
-          ? [Math.floor(index / data.shape[1]) + (data.lowerBounds[0] || 0), index % data.shape[1] + (data.lowerBounds[1] || 0)]
-          : [index + (data.lowerBounds[0] || 0)];
+      const [height, width] = data.shape;
+      const [rowBase = 0, columnBase = 0] = data.lowerBounds;
+      const append = (index, coordinates) => {
         data.elements.push(cache[coordinates.join(',')] || { index, coordinates, state: 'unavailable', value: null, note: '该暂停点未记录此元素', changed: false, previousValue: null });
+      };
+      if (matrixWindow) {
+        const { rowOffset, columnOffset, rows, columns } = matrixWindow;
+        data.matrixWindow = matrixWindow;
+        data.offset = rowOffset * width + columnOffset;
+        data.limit = rows * columns;
+        for (let row = rowOffset; row < Math.min(height, rowOffset + rows); row++) {
+          for (let column = columnOffset; column < Math.min(width, columnOffset + columns); column++) {
+            append(row * width + column, [row + rowBase, column + columnBase]);
+          }
+        }
+      } else {
+        data.offset = Math.min(offset, Math.max(0, data.total - 1));
+        data.limit = limit;
+        for (let index = data.offset; index < Math.min(data.total, data.offset + limit); index++) {
+          append(index, data.shape.length === 2
+            ? [Math.floor(index / width) + rowBase, index % width + columnBase]
+            : [index + rowBase]);
+        }
       }
       data.hidden = data.total - data.elements.length;
       state.snapshot = snapshot;
@@ -598,8 +674,7 @@ export function createData({
         sessionId: client.sessionId,
         runId,
         variableId,
-        offset,
-        limit
+        ...window
       });
       if (version === state.revision && result.runId === state.snapshot?.runId) {
         const currentSettings = state.dataSettings.get(variableId);

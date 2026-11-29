@@ -364,6 +364,18 @@
           "minimum": 1,
           "maximum": 200
         },
+        "matrixWindow": {
+          "description": "二维矩形窗口。起点为相对各轴下界的偏移。行列数保留窗口尺寸，乘积最多为 200。实际读取范围遇数组边缘时裁剪。",
+          "type": "object",
+          "properties": {
+            "rowOffset": { "type": "integer", "minimum": 0 },
+            "columnOffset": { "type": "integer", "minimum": 0 },
+            "rows": { "type": "integer", "minimum": 1, "maximum": 200 },
+            "columns": { "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          "required": ["rowOffset", "columnOffset", "rows", "columns"],
+          "additionalProperties": false
+        },
         "hidden": {
           "type": "integer",
           "minimum": 0

@@ -1,5 +1,36 @@
 // 格子访问展示只消费快照中的 arrayAccess，不推测 C++ 执行路径。
 let lastAccessViewKey = '';
+function matrixWindowForAccess(data, targets) {
+  const points = targets.map(item => item.coordinates.map((coordinate, axis) => coordinate - data.lowerBounds[axis]))
+    .filter(point => point.length === 2 && point.every((coordinate, axis) => Number.isSafeInteger(coordinate) && coordinate >= 0 && coordinate < data.shape[axis]));
+  if (!points.length) return null;
+  let { rows, columns } = data.matrixWindow;
+  const bounds = [0, 1].map(axis => {
+    const values = points.map(point => point[axis]);
+    const low = Math.min(...values);
+    const high = Math.max(...values);
+    return { low, high, span: high - low + 1, primary: values[0] };
+  });
+  const [rowSpan, columnSpan] = bounds.map(axis => axis.span);
+  if (rowSpan * columnSpan <= 200) {
+    const expandedRows = Math.max(rows, rowSpan);
+    const expandedColumns = Math.max(columns, columnSpan);
+    if (expandedRows * expandedColumns <= 200) {
+      rows = expandedRows;
+      columns = expandedColumns;
+    } else {
+      rows = Math.min(expandedRows, Math.floor(200 / columnSpan));
+      columns = Math.min(expandedColumns, Math.floor(200 / rows));
+    }
+  }
+  const [rowOffset, columnOffset] = [rows, columns].map((size, axis) => {
+    const { low, high, span, primary } = bounds[axis];
+    const pageStart = Math.floor(primary / size) * size;
+    // 同一窗放得下的目标一起展示，否则优先定位写入目标。
+    return span <= size ? Math.min(low, Math.max(pageStart, high - size + 1)) : pageStart;
+  });
+  return { rowOffset, columnOffset, rows, columns };
+}
 async function revealWindows(result, loadWindow) {
   if (result.status !== 'paused') return result;
   const access = result.arrayAccess;
@@ -15,6 +46,11 @@ async function revealWindows(result, loadWindow) {
     if (!targets.length) continue;
     const loaded = new Set(data.elements.map(item => item.coordinates.join(',')));
     if (targets.every(item => loaded.has(item.coordinates.join(',')))) continue;
+    if (data.matrixWindow) {
+      const matrixWindow = matrixWindowForAccess(data, targets);
+      if (matrixWindow) result = await loadWindow({ runId: result.runId, variableId: variable.id, matrixWindow });
+      continue;
+    }
     const flatten = item => item.coordinates.reduce((index, value, axis) => index * data.shape[axis] + value - (data.lowerBounds[axis] || 0), 0);
     const indices = targets.map(flatten).filter(value => Number.isSafeInteger(value) && value >= 0 && value < data.total);
     if (!indices.length) continue;

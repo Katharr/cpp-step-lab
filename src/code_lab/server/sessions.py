@@ -136,7 +136,8 @@ class Sessions:
                 raise APIError("尚未开始运行", 409)
             try:
                 return entry.session.window(data.get("runId"), data.get("variableId"),
-                                            data.get("offset"), data.get("limit"))
+                                            data.get("offset"), data.get("limit"),
+                                            matrix_window=data.get("matrixWindow"))
             except ValueError as error:
                 raise APIError(str(error), 409)
         finally:

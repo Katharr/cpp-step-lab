@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.CODE_LAB_PLAYWRIGHT || 'playwright');
 const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
-const output = path.join(__dirname, '../../验收输出/browser', 'spec04');
+const output = process.env.CODE_LAB_DATA_OUTPUT || path.join(__dirname, '../../验收输出/browser', 'spec04');
 const checks = [];
 
 (async () => {
@@ -17,6 +17,7 @@ const checks = [];
   const card = (name) => page.locator(`[data-structure="${name}"]`);
   async function check(name, fn) { await fn(); checks.push(name); console.log('通过：' + name); }
   async function action(id, route = '/api/command') {
+    await page.waitForFunction(id => !document.getElementById(id).disabled, id);
     const pending = page.waitForResponse((r) => r.url() === base + route && r.request().method() === 'POST');
     await page.locator('#' + id).evaluate((element) => {
       for (let parent = element.parentElement; parent; parent = parent.parentElement) {
@@ -90,6 +91,82 @@ const checks = [];
       assert.ok(positions[2].right < positions[3].left && positions[3].right < positions[0].left && positions[0].right < positions[1].left);
       await page.close();
     });
+    page = await context.newPage(); await page.goto(base);
+    await check('宽矩阵：首屏保留多行，按行列翻页并回看历史', async () => {
+      for (const columns of [50, 10000]) {
+        await page.waitForFunction(() => !document.querySelector('#start').disabled);
+        await page.locator('#source').fill(`int a[4][${columns}] = {}; // a：演示矩阵
+int main() {
+    a[3][${columns - 1}] = a[2][${columns - 1}] + 7;
+    return 0;
+}
+`);
+        const snapshot = await action('start', '/api/start');
+        const matrix = card('a');
+        const cell = (row, column) => matrix.locator(`[data-coordinates="${row},${column}"]`);
+        assert.equal(await cell(0, 0).count(), 1);
+        assert.equal(await cell(1, 0).count(), 1, '默认窗口应显示第二行的同列');
+        assert.ok(await cell(1, 0).evaluate(element => element.getBoundingClientRect().top) >
+                  await cell(0, 0).evaluate(element => element.getBoundingClientRect().bottom));
+        const options = matrix.locator('.window-options');
+        if (await options.getAttribute('open') === null) await options.locator('summary').click();
+        assert.equal(await options.locator('summary').textContent(), '行 0–1 · 列 0–24');
+        async function pageMatrix(name) {
+          const [response] = await Promise.all([
+            page.waitForResponse(r => r.url() === base + '/api/window', { timeout: 10000 }),
+            matrix.getByRole('button', { name, exact: true }).click({ timeout: 5000 })
+          ]);
+          assert.equal(response.status(), 200);
+          const refreshed = await response.json();
+          assert.equal(refreshed.step, snapshot.step);
+          await page.waitForFunction(() => document.querySelector('#status').textContent === '已暂停');
+        }
+        await pageMatrix('下几行');
+        assert.equal(await cell(2, 0).count(), 1);
+        await pageMatrix('下几列');
+        assert.equal(await cell(3, 25).count(), 1);
+        const next = await action('next');
+        assert.equal(next.step, snapshot.step + 1);
+        await cell(3, columns - 1).waitFor();
+        assert.equal(await cell(3, columns - 1).getAttribute('data-access'), 'write');
+        assert.equal(await cell(2, columns - 1).getAttribute('data-access'), 'read');
+        assert.equal(await cell(3, columns - 1).locator('.element-value').textContent(), '7');
+        let historicalWindowRequests = 0;
+        const countWindowRequest = request => {
+          if (request.url() === base + '/api/window') historicalWindowRequests++;
+        };
+        page.on('request', countWindowRequest);
+        await page.locator('#history-prev').click();
+        assert.equal(await cell(3, 25).locator('.element-value').textContent(), '0');
+        await matrix.getByRole('button', { name: '上几行', exact: true }).click();
+        if (columns === 50) {
+          assert.equal(await cell(0, 25).locator('.element-value').textContent(), '未记录');
+        } else {
+          await matrix.getByLabel('a 列起点', { exact: true }).fill(String(columns - 1));
+          await matrix.getByRole('button', { name: '跳转', exact: true }).click();
+          assert.equal(await cell(0, columns - 1).locator('.element-value').textContent(), '未记录');
+        }
+        await matrix.getByRole('button', { name: '上几列', exact: true }).click();
+        if (columns === 50) assert.equal(await cell(0, 0).locator('.element-value').textContent(), '0');
+        assert.equal(historicalWindowRequests, 0);
+        page.off('request', countWindowRequest);
+        await page.locator('#history-latest').click();
+        await action('stop');
+      }
+      await page.waitForFunction(() => !document.querySelector('#start').disabled);
+      await page.locator('#source').fill(`int a[2][50] = {}; // a：演示矩阵
+int main() {
+    a[1][30] = a[0][0] + 7;
+    return 0;
+}
+`);
+      await action('start', '/api/start');
+      await action('next');
+      assert.equal(await card('a').locator('[data-coordinates="0,0"]').getAttribute('data-access'), 'read');
+      assert.equal(await card('a').locator('[data-coordinates="1,30"]').getAttribute('data-access'), 'write');
+      await action('stop');
+    });
+    await page.close();
     page = await context.newPage(); await page.goto(base);
     await check('二维遍历：行列指示随 i/j 变化，最终输出 21', async () => {
       let s = await sample('matrix');
@@ -255,7 +332,8 @@ int main() {
     await check('百万数组：默认 50 格、窗口跳转不执行、隐藏数与窄屏', async () => {
 
       if (await page.locator('#end-stage').isVisible()) await page.locator('#end-stage').click();
-    await page.locator('#source').fill('int a[1000000] = {};\nint main() {\n a[999999] = 7;\n return 0;\n}\n');
+      await page.waitForFunction(() => !document.querySelector('#start').disabled);
+      await page.locator('#source').fill('int a[1000000] = {};\nint main() {\n a[999999] = 7;\n return 0;\n}\n');
       const s = await action('start', '/api/start');
       assert.equal(s.variables.find((variable) => variable.name === 'a').data.elements.length, 50);
       assert.equal(await card('a').locator('.repeat-fold[aria-expanded="false"]').count(), 1);
@@ -299,6 +377,6 @@ int main() {
     assert.deepEqual(errors, []);
   } finally {
     await context.close(); await browser.close();
-    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ status: checks.length === 11 && !errors.length ? 'passed' : 'failed', passed: checks.length, checks, pageErrors: errors, checkedAt: new Date().toISOString() }, null, 2));
+    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ status: checks.length === 12 && !errors.length ? 'passed' : 'failed', passed: checks.length, checks, pageErrors: errors, checkedAt: new Date().toISOString() }, null, 2));
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

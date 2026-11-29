@@ -216,6 +216,27 @@ class WebTests(unittest.TestCase):
         self.assertEqual(refreshed["outputDelta"], current["outputDelta"])
         self.assertEqual(refreshed["output"], current["output"])
 
+    def test_matrix_window_reads_a_bounded_rectangle_at_the_same_pause(self):
+        current = self.start("int a[2][51] = {};\nint main() {\n a[1][50] = 7;\n return 0;\n}\n")
+        array = next(v for v in current["variables"] if v["name"] == "a")
+        request = {"sessionId": self.identity, "runId": current["runId"], "variableId": array["id"]}
+        window = {"rowOffset": 0, "columnOffset": 50, "rows": 2, "columns": 25}
+        refreshed = self.request("/api/window", {**request, "matrixWindow": window})
+        data = next(v["data"] for v in refreshed["variables"] if v["id"] == array["id"])
+        self.assertEqual(data["matrixWindow"], window)
+        self.assertEqual((data["hidden"], [e["coordinates"] for e in data["elements"]]), (100, [[0, 50], [1, 50]]))
+        for key in ("step", "line", "output", "outputDelta", "arrayAccess"):
+            self.assertEqual(refreshed[key], current[key])
+        for bad in ({"columns": 101}, {"rowOffset": True}, {"columnOffset": 51}, {"rows": 0}):
+            with self.assertRaises(urllib.error.HTTPError) as rejected:
+                self.request("/api/window", {**request, "matrixWindow": {**window, **bad}})
+            self.assertEqual(rejected.exception.code, 409)
+            rejected.exception.close()
+        advanced = self.command(current, "next")
+        data = next(v["data"] for v in advanced["variables"] if v["id"] == array["id"])
+        self.assertEqual(data["matrixWindow"], window)
+        self.assertEqual([(e["coordinates"], e["value"]) for e in data["elements"] if e["changed"]], [([1, 50], "7")])
+
     def test_swap_stop_restart_and_stale(self):
         source = (CPP_CASES / "swap.cpp").read_text(encoding="utf-8")
         first = self.start(source, standard="c++11")

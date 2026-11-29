@@ -9,7 +9,7 @@
 | `GET /api/health` | 无 | 服务与环境状态 |
 | `POST /api/start` | `sessionId, source, input, standard` | 编译并启动新运行 |
 | `POST /api/command` | `sessionId, runId, command` | `next/step/finish/stop` |
-| `POST /api/window` | `sessionId, runId, variableId, offset, limit` | 刷新数组窗口 |
+| `POST /api/window` | `sessionId, runId, variableId` 和线性窗口 `offset, limit` 或二维窗口 `matrixWindow` | 刷新数组窗口 |
 | `POST /api/ping` | `sessionId` | 页面会话心跳 |
 | `POST /api/close` | `sessionId` | 关闭页面所属会话 |
 | `POST /api/shutdown` | `token` | 启动器关闭本次服务 |
@@ -29,6 +29,7 @@
 - `state` 区分 `ok/uninitialized/unavailable/out_of_scope`，无法确认的值不能显示为 0。真实检查点确认声明已执行且尚无赋值时显示 `uninitialized`（未赋值）；缺少可靠证据时显示 `unavailable`（待确认），两者均不展示原始栈值。
 - 数组结构可确认时，变量及 `data.state` 可以为 `ok`，即使部分或全部元素尚未初始化。元素是否可信必须分别检查 `data.elements[].state/value`；未赋值元素为 `uninitialized/null`，不能由整体 `ok` 推断元素可用。
 - `data` 包含结构类型、形状、下界、总长度、当前窗口及元素；仅窗口内元素被读取。
+- 二维数组默认按矩形读取。请求和快照中的 `matrixWindow` 包含 `rowOffset, columnOffset, rows, columns`。起点是相对各轴下界的零基偏移，尺寸乘积最多 200，碰到数组边缘时裁剪。矩形的 `offset` 是左上角的线性下标，`limit` 是裁剪前的格数，每格仍保留实际坐标和行优先线性下标。旧的线性窗口请求仍可使用。
 - `arrayAccess.reads/writes/uses` 通过 `variableId/coordinates` 定位确认的访问；`uses` 表示实参使用，不能冒充确定读取。
 - `indexAssociations` 将一维数组稳定身份映射到自动关联的下标变量身份列表。仅取当前调用帧所在循环或语句中，直接出现在数组方括号内的变量；循环内部其他语句保持相同关联，退出循环后切换，不沿赋值关系传播。按词法声明和调用实例区分身份，不依赖变量名或数值范围。刷新窗口保留该暂停点的关联。
 - `variables[].indexColor` 为本次运行中稳定的颜色序号，同一身份跨数组共用。

@@ -624,7 +624,13 @@ int main() {
     return 0;
 }
 ''')
-        item = variable(session.history[-1], "a", None)
+        initial = session.history[-1]
+        item = variable(initial, "a", None)
+        data = item["data"]
+        self.assertEqual(data["matrixWindow"], {"rowOffset": 0, "columnOffset": 0, "rows": 2, "columns": 25})
+        self.assertEqual(len(data["elements"]), 50)
+        self.assertEqual(data["elements"][25]["coordinates"], [1, 0])
+        self.assertEqual(data["elements"][25]["index"], 10000)
         refreshed = session.window(session.run_id, item["id"], 9998, 4)
         data = variable(refreshed, "a", None)["data"]
         self.assertEqual([e["coordinates"] for e in data["elements"]], [[0, 9998], [0, 9999], [1, 0], [1, 1]])

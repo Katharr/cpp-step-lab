@@ -304,23 +304,43 @@ class DebugSession:
             self._cleanup()
         return snapshot
 
-    def window(self, run_id, variable_id, offset, limit):
+    def window(self, run_id, variable_id, offset=None, limit=None, *, matrix_window=None):
         with self.lock:
             if run_id != self.run_id or self.status != "paused":
                 raise ValueError("运行已变化或未暂停，请重新运行")
-            if (type(offset) is not int or type(limit) is not int or
-                    not 0 <= offset <= 2 ** 53 - 1 or not 1 <= limit <= WINDOW_MAX):
-                raise ValueError("窗口起点须为非负整数，大小须为 1–200")
             item = next((item for item in self.history[-1]["variables"]
                          if item["id"] == variable_id and item.get("data")
                          and item["state"] != "out_of_scope"), None)
             if item is None:
                 raise ValueError("此变量当前无法展开")
-            self.windows[item["dataKey"]] = {"offset": offset, "limit": limit}
+            if matrix_window is not None:
+                if offset is not None or limit is not None:
+                    raise ValueError("一次只能指定一种窗口")
+                window = self._matrix_window(item["data"], matrix_window)
+            else:
+                if (type(offset) is not int or type(limit) is not int or
+                        not 0 <= offset <= 2 ** 53 - 1 or not 1 <= limit <= WINDOW_MAX):
+                    raise ValueError("窗口起点须为非负整数，大小须为 1–200")
+                window = {"offset": offset, "limit": limit}
+            self.windows[item["dataKey"]] = window
             try:
                 return self._snapshot(refresh=True)
             except (Exception, KeyboardInterrupt) as error:
                 return self._failure(error)
+
+    @staticmethod
+    def _matrix_window(data, rectangle):
+        keys = ("rowOffset", "columnOffset", "rows", "columns")
+        if data["kind"] != "matrix" or not isinstance(rectangle, dict) or rectangle.keys() != set(keys):
+            raise ValueError("二维窗口须包含行起点、列起点、行数和列数")
+        if any(type(rectangle[key]) is not int for key in keys):
+            raise ValueError("二维窗口的起点和大小须为整数")
+        row, column, rows, columns = (rectangle[key] for key in keys)
+        height, width = data["shape"]
+        if not (0 <= row < height and 0 <= column < width and
+                rows > 0 and columns > 0 and rows * columns <= WINDOW_MAX):
+            raise ValueError("二维窗口起点须在数组内，行数与列数的乘积须为 1–200")
+        return {"matrixWindow": rectangle.copy()}
 
     def _terminal(self, status, reason):
         self.status = status
