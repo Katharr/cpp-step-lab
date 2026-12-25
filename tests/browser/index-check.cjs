@@ -28,7 +28,9 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../fixtures
   }
   const positions = () => card.locator('.index-badge').allTextContents();
   const linked = () => page.locator('.index-variable').evaluateAll(nodes => nodes.map(n=>n.dataset.variable).sort());
-  async function openIndices() { const details=card.locator('.multi-index-controls'); if(!await details.evaluate(n=>n.open)) await details.locator('summary').click(); }
+  async function openIndices() {
+    if (!await card.locator('.index-panel').isVisible()) await card.locator('.index-trigger').click();
+  }
   try {
     await page.goto(base);
     await page.locator('#source').fill(source);
@@ -48,7 +50,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../fixtures
     const saved = await page.locator('#history-slider').inputValue();
     await openIndices();
     await card.getByRole('button',{name:'固定下标 i',exact:true}).click();
-    await card.getByLabel('关联下标 u',{exact:true}).check();
+    await card.getByLabel('固定下标 u', {exact:true}).click();
     assert.equal(await card.locator('.index-hints').textContent(), '', '未知值不画箭头或生成杂乱提示');
     value = await until('a[j+1] = a[j]',value);
     assert.deepEqual(await linked(), ['i','j','u'], '自动切换到 j，手动 i 保留');
@@ -60,7 +62,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../fixtures
     assert.equal(await card.locator('[data-coordinates="1"]').getAttribute('data-access'),'write','j+1 的写入颜色不改变 j 箭头位置');
     assert.equal(await card.locator('[data-coordinates="0"]').getAttribute('data-access'),'read');
     await openIndices();
-    await card.getByLabel('关联下标 m',{exact:true}).check();
+    await card.getByLabel('固定下标 m', {exact:true}).click();
     const step = value.step;
     await card.getByRole('button',{name:'定位下标 m',exact:true}).click();
     await card.locator('[data-coordinates="75"]').waitFor();
@@ -71,10 +73,10 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../fixtures
     await page.locator('#history-latest').click();
     value = await until('i = -1',value);
     value = await action('next');
-    assert.match(await card.locator('.index-hints').textContent(),/i · 越界/);
+    assert.match(await card.locator('.index-hints').textContent(),/i = -1 · 越界/);
     value = await action('next');
-    assert.match(await card.locator('.index-hints').textContent(),/j · 越界/);
-    assert.doesNotMatch(await card.locator('.index-hints').textContent(),/=|75|100|-1/);
+    assert.match(await card.locator('.index-hints').textContent(),/j = 100 · 越界/);
+    assert.equal(await card.locator('.index-pointer[data-position="100"]').count(), 0);
     for (const theme of ['light','dark']) {
       await page.evaluate(t=>{document.documentElement.dataset.theme=t;document.documentElement.dataset.motion='reduced';},theme);
       fs.mkdirSync('验收输出/browser/indices',{recursive:true});
@@ -82,7 +84,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../fixtures
     }
     value = await until('return t', value);
     await openIndices();
-    await card.getByLabel('关联下标 j',{exact:true}).uncheck();
+    await card.getByLabel('隐藏下标 j',{exact:true}).click();
     await action('stop');
     await page.locator('.more-menu').evaluate(n=>n.open=true);
     const downloaded = page.waitForEvent('download');

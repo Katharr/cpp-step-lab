@@ -81,6 +81,8 @@ export function createLessons({
         axes: [...(value.axes || [])],
         manualIndices: [...(value.manualIndices || value.axes || [])],
         excludedIndices: [...(value.excludedIndices || [])],
+        axisModes: value.axisModes,
+        follow: value.follow,
         prefixLimit: value.prefixLimit,
         prefixApplied: Boolean(value.prefixApplied),
         validRange: value.validRange
@@ -152,6 +154,11 @@ export function createLessons({
           axes: Array.isArray(item.axes) ? [...item.axes] : [],
           manualIndices: Array.isArray(item.manualIndices) ? [...item.manualIndices] : (Array.isArray(item.axes) ? [...item.axes] : []),
           excludedIndices: Array.isArray(item.excludedIndices) ? [...item.excludedIndices] : [],
+          axisModes: Array.isArray(item.axisModes) ? item.axisModes.slice(0, 2).map(mode => ({
+            fixed: Array.isArray(mode?.fixed) ? mode.fixed.filter(id => typeof id === 'string') : [],
+            hidden: Array.isArray(mode?.hidden) ? mode.hidden.filter(id => typeof id === 'string') : []
+          })) : undefined,
+          follow: [0,1].includes(item.follow?.axis) && typeof item.follow.id === 'string' ? item.follow : null,
           prefixLimit,
           prefixApplied: Boolean(item.prefixApplied),
           validRange: bound(validRange?.start) && bound(validRange?.end) ? { start: validRange.start, end: validRange.end } : undefined

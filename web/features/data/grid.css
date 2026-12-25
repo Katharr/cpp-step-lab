@@ -67,7 +67,7 @@
 .number-grid .element[data-range-state='outside']:not([data-access],.unknown) .element-value { color: var(--muted); }
 .number-grid .array-index-tab { grid-row: 2; }
 .number-grid .array-slot > .index-pointer { grid-row: 3; }
-.number-grid .array-slot:has(> .element:not([data-access])) + .array-slot > .element:not([data-access])::before {
+.number-grid.array-strip .array-slot:has(> .element:not([data-access])) + .array-slot > .element:not([data-access])::before {
   content: '';
   position: absolute;
   left: -2px;
@@ -113,3 +113,87 @@
 .grid-inspect { float: right; font: 600 14px/21px var(--font-mono); color: var(--text); white-space: nowrap; }
 .structure-scroll:has(.number-grid) { scroll-padding: 48px 8px 0 97px; }
 @media (max-width: 650px) { .number-grid { --gutter: 89px; } }
+
+/* 每轴只有一条标记带，合并数量不参与网格测量。 */
+.data-card .index-pointer {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  justify-self: center;
+  width: 50px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  gap: 2px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 12px/18px var(--font-mono);
+  cursor: pointer;
+}
+.grid-axis[data-axis="0"] .index-pointer { flex: 0 1 50px; min-width: 0; }
+.data-card .index-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 4px;
+}
+.index-count { flex: none; font-size: 11px; border-radius: 4px; padding-inline: 2px; background: var(--surface-2); }
+.record-array.array-grid { grid-template-rows: 23px auto auto; }
+.data-card > summary { line-height: 26px; }
+.index-trigger, .follow-stop, .access-locate, .index-panel button {
+  padding: 3px 6px;
+  min-height: 23px;
+  line-height: 16px;
+  font-size: 12px;
+  color: var(--text);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 5px;
+}
+.index-trigger, .follow-stop, .access-locate { margin-left: 6px; }
+.index-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(384px, calc(100vw - 12px));
+  max-height: min(490px, 72vh);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 32px #10244728;
+  font-size: 14px;
+  overflow: auto;
+}
+.index-panel h4 { color: var(--muted); margin: 12px 0 4px; font-size: 12px; }
+.index-toolbar, .index-tabs, .index-choice { display: flex; align-items: center; gap: 5px; }
+.index-toolbar, .index-tabs { margin-bottom: 9px; justify-content: space-between; }
+.index-tabs button, .index-toolbar input { flex: 1; }
+.index-toolbar input { min-width: 0; padding: 6px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 5px; }
+.index-choice { padding: 5px 0; border-bottom: 1px solid var(--quiet-border); }
+.index-choice button { border-color: transparent; padding: 4px; }
+.index-choice button:last-child { min-width: 48px; border-color: var(--border); }
+.index-panel .index-locate { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; font: 600 13px/18px var(--font-mono); border-left: 3px solid var(--index-color); }
+.index-panel button:is([aria-selected=true],[aria-pressed=true]), .index-panel button:hover, .index-trigger:hover {
+  color: var(--accent);
+  background: var(--surface-2);
+  border-color: currentColor;
+}
+.data-card .index-hints {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  margin: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  height: 24px;
+  scrollbar-width: thin;
+}
+.data-card .index-hints:empty { display: none; }
+html[data-theme='dark'] .index-hints > * { filter: brightness(1.55); }

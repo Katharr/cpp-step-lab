@@ -67,7 +67,8 @@ const checks = [];
       assert.ok(bounds[3].top > bounds[0].bottom, '第二行格子位于第一行下方');
       assert.match(await card('a').locator('[data-coordinates="1,1"]').getAttribute('title'), /读取失败/);
       assert.equal(await card('a').locator('img').count(), 0);
-      await card('a').getByLabel('a 行下标', { exact: true }).selectOption('i');
+      await card('a').locator('.index-trigger').click();
+      await card('a').getByLabel('固定下标 i', {exact:true}).click();
       assert.match(await card('a').locator('.index-status').textContent(), /9007199254740993.*越界/);
       assert.equal(await card('a').locator('.indexed').count(), 0);
       fixture.variables[0].value = '-1';
@@ -173,9 +174,10 @@ int main() {
       s = await until(s, (s) => ['i', 'j'].every((name) => s.variables.some((v) => v.name === name && v.visible && v.state === 'ok')));
       const i = s.variables.find((v) => v.name === 'i' && v.visible);
       const j = s.variables.find((v) => v.name === 'j' && v.visible);
-      await card('a').getByLabel('a 行下标', { exact: true }).selectOption(i.id);
-      await card('a').getByLabel('a 列下标', { exact: true }).selectOption(j.id);
-      assert.equal(await card('a').locator('.indexed').getAttribute('data-coordinates'), `${i.value},${j.value}`);
+      for (const [axis, index] of [i,j].entries()) {
+        const marker = card('a').locator(`.index-pointer[data-axis="${axis}"][data-position="${index.value}"]`);
+        assert.equal(await marker.textContent(), index.name);
+      }
       assert.equal(await card('a').locator('.element').count(), 6);
       await page.screenshot({ path: path.join(output, 'matrix.png'), fullPage: true });
       await finish(s, '21');
@@ -316,9 +318,8 @@ int main() {
     await check('相邻交换：仅真实变化格强调，右侧越界不指向合法格', async () => {
       let s = await sample('adjacent');
       s = await until(s, (s) => s.variables.some((v) => v.name === 'i' && v.state === 'ok'));
-      await card('a').locator('.multi-index-controls').evaluate(n => n.open = true);
-      if (await card('a').getByRole('button', {name:'固定下标 i',exact:true}).count()) await card('a').getByRole('button', {name:'固定下标 i',exact:true}).click();
-      else await card('a').getByLabel('关联下标 i', {exact:true}).check();
+      await card('a').locator('.index-trigger').click();
+      await card('a').getByLabel('固定下标 i', {exact:true}).click();
       assert.equal(await card('a').locator('.index-pointer:not(.index-ghost)').getAttribute('data-position'), '1');
       s = await until(s, (s) => s.variables.some((v) => v.name === 'a' && v.data?.elements[1]?.changed));
       assert.equal(await card('a').locator('.element.changed').getAttribute('data-index'), '1');

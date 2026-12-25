@@ -7,6 +7,7 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CODE_LAB_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
   const names = ['i', 'j', 'k', 'l', 'm', 'p', 'long_index_identifier_that_exceeds_the_cell_width'];
+  page.setDefaultTimeout(4000);
   let step = 0;
   const array = (name, kind, record = false) => ({
     id: name, name, type: record ? 'Entry [12]' : 'int [12]', kind: 'local', frame: 0, visible: true, state: 'ok', value: name,
@@ -16,9 +17,9 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
     }
   });
   const snapshot = () => ({ runId: 'array-badges', status: 'paused', step, line: 1, output: {},
-    frames: [{ id: 'f0', level: 0, function: 'main', user: true }], indexAssociations: { a: names, vec: names, stu: names },
+    frames: [{ id: 'f0', level: 0, function: 'main', user: true }], indexAxes: {mat: [['i'], names.slice(1,6)]}, indexAssociations: { a: names, vec: names, stu: names },
     variables: [array('a', 'array'), array('vec', 'vector'), array('stu', 'array', true), array('mat', 'matrix'),
-      ...names.map((name, index) => ({ id: name, name, type: 'int', kind: 'local', frame: 0, visible: true, state: 'ok', value: String(step && index > 1 ? 2 : 1), indexColor: index }))]
+      ...names.map((name, index) => ({ id: name, name, type: 'int', kind: 'local', frame: 0, visible: true, state: 'ok', value: String(step === 1 && index > 1 ? index - 1 : 1), indexColor: index }))]
   });
   await page.route('**/api/**', route => {
     const endpoint = new URL(route.request().url()).pathname;
@@ -26,66 +27,54 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
     return route.fulfill({ json: endpoint === '/api/health' ? { status: 'ready' } : snapshot() });
   });
   const card = name => page.locator(`[data-structure="${name}"]`);
-  const badges = (name, position) => card(name).locator(`[data-position="${position}"] .index-badge`);
-  async function checkLayout(name, position, expected) {
-    assert.deepEqual(await badges(name, position).allTextContents(), expected);
-    const geometry = await badges(name, position).evaluateAll(nodes => {
-      const group = nodes[0].parentElement;
-      const cell = group.nextElementSibling.getBoundingClientRect();
-      return nodes.map(badge => {
-        const rect = badge.getBoundingClientRect();
-        const range = document.createRange();
-        range.selectNodeContents(badge);
-        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
-          inside: rect.left >= cell.left - 1 && rect.right <= cell.right + 1 && rect.bottom <= cell.top,
-          textFits: [...range.getClientRects()].every(text => text.left >= rect.left && text.right <= rect.right && text.top >= rect.top && text.bottom <= rect.bottom),
-          color: getComputedStyle(badge).backgroundColor };
-      });
-    });
-    assert.ok(geometry.every(badge => badge.inside && badge.textFits), '徽章与全文应完整落在对应格子上方');
-    for (const [index, badge] of geometry.entries()) {
-      for (const other of geometry.slice(index + 1)) {
-        assert.ok(badge.right <= other.left || other.right <= badge.left || badge.bottom <= other.top || other.bottom <= badge.top, '徽章不能重叠');
-      }
-    }
-    assert.equal(new Set(geometry.map(badge => badge.color)).size, expected.length);
-    return new Set(geometry.map(badge => badge.top)).size;
-  }
+  const marker = (name, position, axis = 0) => card(name).locator(`.index-pointer[data-axis="${axis}"][data-position="${position}"]`);
+  const geometry = () => page.locator('.element[data-coordinates], .axis-label').evaluateAll(nodes =>
+    nodes.map(node => { const {x,y,width,height} = node.getBoundingClientRect(); return [x,y,width,height]; }));
   try {
     await page.goto(base);
     await page.locator('#start').click();
-    await card('mat').getByLabel('mat 行下标').selectOption('i');
-    await card('mat').getByLabel('mat 列下标').selectOption('j');
-    const design = (name, position) => card(name).locator(`[data-coordinates="${position}"]`).evaluate(cell => {
-      const header = cell.parentElement.querySelector('.element-index');
-      const style = getComputedStyle(header);
-      return [style.backgroundColor, style.fontFamily, style.fontSize, style.minHeight, style.borderBottomWidth, header.getBoundingClientRect().top >= cell.getBoundingClientRect().bottom];
-    });
-    assert.deepEqual(await design('a', '1'), await design('stu', '1'));
-    assert.equal((await design('a', '1')).at(-1), true);
-    assert.equal((await design('mat', '1,1')).at(-1), false);
-    assert.deepEqual(await design('mat', '1,1'), await design('vec', '1'));
-    assert.equal(await card('vec').locator('.index-status').count(), 0, 'vector 不保留旧的空下标状态行');
-    for (const [width, theme] of [[1440, 'light'], [600, 'dark']]) {
-      await page.setViewportSize({ width, height: 1100 });
+    await card('mat').waitFor();
+    assert.equal(await marker('mat', 1, 1).textContent(), 'j+4');
+    assert.equal(await marker('mat', 1).textContent(), 'i');
+    for (const name of ['a','vec','stu']) assert.equal(await marker(name, 1).textContent(), 'i+6');
+    const panel = card('mat').locator('.index-panel');
+    await marker('mat', 1, 1).press('Enter');
+    assert.match(await panel.innerText(), /同一位置/);
+    assert.equal(await panel.locator('.index-choice').count(), 5);
+    await panel.getByText('本轴全部变量').click();
+    await panel.getByPlaceholder('搜索变量').fill('long_');
+    await panel.getByText('固定', {exact:true}).click();
+    assert.equal(await marker('mat', 1, 1).textContent(), 'j+5');
+    await panel.getByText('自动', {exact:true}).click();
+    assert.equal(await marker('mat', 1, 1).textContent(), 'j+4');
+    await panel.getByPlaceholder('搜索变量').fill('j');
+    await panel.getByText('隐藏', {exact:true}).click();
+    assert.equal(await marker('mat', 1, 1).textContent(), 'k+3');
+    await panel.getByText('恢复本轴自动').click();
+    assert.equal(await marker('mat', 1, 1).textContent(), 'j+4');
+    assert.equal(await marker('mat', 1).textContent(), 'i');
+    assert.equal(await marker('a', 1).textContent(), 'i+6');
+    await panel.getByLabel('关闭下标设置').click();
+    for (const [width, theme] of [[1440,'light'],[600,'dark']]) {
+      await page.setViewportSize({width, height:1100});
       await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
-      assert.ok(await checkLayout('a', '1', names) > 1);
-      assert.ok(await checkLayout('vec', '1', names) > 1);
-      assert.ok(await checkLayout('stu', '1', names) > 1);
-      await checkLayout('mat', '1,1', ['i', 'j']);
-      if (width === 600) assert.ok(await card('stu').locator('.structure-scroll').evaluate(scroll => scroll.scrollWidth > scroll.clientWidth));
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      fs.mkdirSync('验收输出/browser/indices', { recursive: true });
-      await card('stu').screenshot({ path: `验收输出/browser/indices/array-badges-${theme}.png` });
+      fs.mkdirSync('验收输出/browser/indices', {recursive:true});
+      await card('mat').screenshot({path: `验收输出/browser/indices/array-badges-${theme}.png`});
     }
-    await page.locator('#next').click();
-    await page.waitForFunction(() => document.querySelector('#position').textContent.includes('第 1 步'));
-    for (const name of ['a', 'vec', 'stu']) {
-      await checkLayout(name, '1', ['i', 'j']);
-      assert.ok(await checkLayout(name, '2', names.slice(2)) > 1);
+    await page.setViewportSize({width:1440,height:1100});
+    await page.locator('#next').focus();
+    const initial = await geometry();
+    for (const n of [1,2]) {
+      await page.locator('#next').click();
+      await page.waitForFunction(s => document.querySelector('#position').textContent.includes(`第 ${s} 步`), n);
+      assert.deepEqual(await geometry(), initial, '汇合与分散不移动下方容器或轴号');
+      if (n === 1) {
+        assert.equal(await marker('mat', 1, 1).textContent(), 'jk');
+        assert.equal(await marker('a', 5).textContent(), names.at(-1));
+        assert.ok(await marker('a', 5).evaluate(n => n.scrollWidth <= n.clientWidth));
+      } else assert.equal(await marker('mat', 1, 1).textContent(), 'j+4');
     }
-    console.log('通过：三类数组同款格子，密集徽章与长下标在窄屏完整显示，单步更新位置');
-  } finally {
-    await browser.close();
-  }
+    console.log('通过：行列独立、同格合并、长名、搜索与模式恢复、明暗窄屏及汇合稳定性');
+  } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

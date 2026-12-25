@@ -1,6 +1,6 @@
 import { matrixLayout, inspectGrid } from './grid.js';
 import { $, notice, node } from "../../shared/dom.js";
-import { mergeIndices, isIndexCandidate, indexChoices, markerValues, drawMarkers, addIndexBadges, indexColor } from './index-markers.js';
+import { indexModel, indexControls, isIndexCandidate, indexColor } from './index-markers.js';
 import * as CellAccess from './cell-access.js';
 export function createData({
   state,
@@ -20,7 +20,8 @@ export function createData({
       if (!state.restoredPresentations.has(variable.id)) {
         const axes = (preset.axes || []).map(id => (result.variables || []).find(item => presentationKey(item.id) === presentationKey(id))?.id || id);
         state.dataSettings.set(variable.id, {
-          ...preset,
+          ...structuredClone(preset),
+          indexOpen: false,
           axes,
           scrollLeft: 0,
           scrollTop: 0
@@ -33,6 +34,12 @@ export function createData({
       for (const key of ['axes', 'manualIndices', 'excludedIndices']) {
         if (settings[key]) settings[key] = settings[key].map(id => id ? (result.variables || []).find(item => presentationKey(item.id) === presentationKey(id))?.id || id : '');
       }
+      const resolve = id => result.variables.find(item => presentationKey(item.id) === presentationKey(id))?.id || id;
+      for (const mode of settings.axisModes || []) {
+        mode.fixed = mode.fixed.map(resolve);
+        mode.hidden = mode.hidden.map(resolve);
+      }
+      if (settings.follow) settings.follow.id = resolve(settings.follow.id);
       if (preset.prefixApplied && variable.data.state === 'ok' && result.status === 'paused' && !state.restoredPrefixWindows.has(variable.id)) {
         if (variable.data.matrixWindow || variable.data.offset !== 0 || variable.data.limit !== preset.prefixLimit) {
           result = await client.request('/api/window', {
@@ -52,7 +59,7 @@ export function createData({
     const container = $('data-views');
     const active = document.activeElement;
     const activeCard = active?.closest('.data-card');
-    const focus = activeCard && container.contains(activeCard) ? {
+    const focus = activeCard && container.contains(activeCard) && !active.closest('.index-panel, .index-pointer') ? {
       id: activeCard.dataset.variableId,
       control: [...activeCard.querySelectorAll('summary, input, select, button')].indexOf(active),
       draft: active.tagName === 'INPUT' ? active.value : null
@@ -91,18 +98,21 @@ export function createData({
     actions.variables('frame-locals', selected?.level > 0 ? local : [], '此帧暂无可见变量');
     const views = [...local, ...global].filter(v => v.data);
     const written = writtenIndices(views);
-    container.replaceChildren(...views.map(variable => dataView(variable, [...local, ...global], written.get(variable.id))));
+    const cards = views.map(variable => dataView(variable, [...local, ...global], written.get(variable.id)));
+    const openPanel = cards.find(card => card.viewSettings.indexOpen);
+    container.replaceChildren(...cards);
+    if (openPanel) openPanel.viewSettings.indexOpen = true;
     for (const row of document.querySelectorAll('.variables-body [data-variable-id]')) {
-      const linked = views.some(variable => ['array', 'vector', 'matrix'].includes(variable.data.kind) && state.dataSettings.get(variable.id)?.axes.includes(row.dataset.variableId));
+      const linked = views.some(variable => ['array', 'vector', 'matrix'].includes(variable.data.kind) && state.dataSettings.get(variable.id)?.linkedAxes?.flat().includes(row.dataset.variableId));
       row.classList.toggle('index-variable', linked);
       if (linked) row.style.setProperty('--index-color', indexColor(items.find(item => item.id === row.dataset.variableId)));
       const binding = row.querySelector('.variable-binding');
       if (!binding) continue;
       const labels = [];
       for (const variable of views) {
-        const axes = state.dataSettings.get(variable.id)?.axes || [];
-        axes.forEach((id, axis) => {
-          if (id !== row.dataset.variableId) return;
+        const axes = state.dataSettings.get(variable.id)?.linkedAxes || [];
+        axes.forEach((ids, axis) => {
+          if (!ids.includes(row.dataset.variableId)) return;
           labels.push(variable.data.kind === 'matrix' ? `${variable.name} · ${axis === 0 ? '行' : '列'}下标` : `下标 · ${variable.name}`);
         });
       }
@@ -128,6 +138,7 @@ export function createData({
     container.scrollTop = containerTop;
     container.scrollLeft = containerLeft;
     CellAccess.focus(container, state.snapshot, state.dataSettings);
+    openPanel?.restorePanel?.();
   }
   function writtenIndices(views) {
     const written = new Map(views.filter(variable => variable.data.kind === 'array' && !state.dataSettings.get(variable.id)?.validRange)
@@ -352,7 +363,7 @@ export function createData({
       if (range?.start !== undefined) return coordinate >= range.start && coordinate <= range.end ? 'inside' : 'outside';
       return written?.has(coordinate) ? 'written' : '';
     };
-    if (indexedSequence) mergeIndices(settings, state.snapshot, variable);
+    const model = data.kind === 'string' ? null : indexModel(variable, settings, state.snapshot, candidates);
     state.dataSettings.set(variable.id, settings);
     const card = node('details', undefined, 'data-card');
     card.viewSettings = settings;
@@ -402,10 +413,9 @@ export function createData({
       }
     }
     content.append(tools);
-    const indexPositions = indexedSequence ? markerValues(state.snapshot, settings) : [];
-    const axes = indexedSequence ? 0 : data.kind === 'matrix' ? 2 : 1;
+    const indexPositions = indexedSequence ? model[0].filter(m => m.shown) : [];
+    const axes = model ? 0 : 1;
     const values = [];
-    const matrixMarkers = [];
     const selectors = node('div', undefined, 'index-controls');
     for (let axis = 0; axis < axes; axis++) {
       const select = node('select');
@@ -432,10 +442,8 @@ export function createData({
       selectors.append(label(axes === 2 ? axis === 0 ? '行下标 ' : '列下标 ' : '下标 ', select));
       const chosen = candidates.find(v => v.id === settings.axes[axis]);
       values.push(chosen?.state === 'ok' && /^-?\d+$/.test(chosen.value || '') ? BigInt(chosen.value) : null);
-      if (data.kind === 'matrix' && values.at(-1) !== null) matrixMarkers.push({ id: chosen.id, variable: chosen });
     }
-    if (!indexedSequence) tools.append(selectors);
-    if (indexedSequence) tools.append(indexChoices(settings, candidates, renderData));
+    if (!model) tools.append(selectors);
     const outside = values.some((value, axis) => value !== null && (value < BigInt(data.lowerBounds[axis] || 0) || value >= BigInt((data.lowerBounds[axis] || 0) + (data.shape[axis] || 0))));
     const indicators = values.map((value, axis) => {
       const chosen = candidates.find(v => v.id === settings.axes[axis]);
@@ -443,7 +451,7 @@ export function createData({
     });
     const marker = node('p', indicators.join('；') + (outside ? ' → 越界（范围外）' : ''), 'index-status' + (outside ? ' out-of-range' : ''));
     marker.hidden = !outside && values.every(value => value === null) && !settings.axes.some(Boolean);
-    if (!indexedSequence) content.append(marker);
+    if (!model) content.append(marker);
     const windowInfo = `共 ${data.total} 项 · 已隐藏 ${data.hidden}`;
     const info = node('p', windowInfo, 'window-info');
     tools.append(info);
@@ -481,10 +489,8 @@ export function createData({
       cell.dataset.variableId = variable.id;
       cell.dataset.value = element.value ?? '';
       cell.dataset.valueState = actions.valueState(element);
-      const sequenceMarkers = indexedSequence ? indexPositions.filter(item => item.value !== null && item.value === BigInt(element.coordinates[0])) : [];
-      const matches = data.kind === 'matrix'
-        ? values.some(value => value !== null) && !outside && values.every((value, axis) => value === null || value === BigInt(element.coordinates[axis]))
-        : sequenceMarkers.length > 0;
+      const sequenceMarkers = indexPositions.filter(item => item.position === String(element.coordinates[0]));
+      const matches = model ? sequenceMarkers.length > 0 : !outside && values[0] === BigInt(element.coordinates[0]);
       if (sequenceMarkers.length) cell.dataset.indexProtected = 'true';
       if (matches) {
         cell.classList.add('indexed');
@@ -563,13 +569,37 @@ export function createData({
     if (!outside && values.some(value => value !== null) && !marked && data.state === 'ok') marker.append(' → 位于当前窗口之外');
     scroll.append(grid);
     content.append(scroll);
-    if (indexedSequence) drawMarkers(card, variable, indexPositions, offset => changeWindow(variable.id, { offset, limit: data.limit }, { locate: true }));
+    if (model) {
+      const locate = member => locatePosition(variable.id, member.axis, member.offset);
+      indexControls(card, variable, settings, model, renderData, locate, member => {
+        settings.follow = member ? {axis: member.axis, id: member.id, name: member.short} : null;
+        renderData();
+        if (member?.offset != null) locate(member);
+      });
+    }
     if (numericGrid) {
       summary.append(output);
       inspectGrid(grid, variable, output, settings, state.snapshot);
     }
     if (!data.elements.length && !data.rowLengths?.length) content.append(node('p', data.state === 'ok' ? '当前容器为空。' : data.note || '无法可靠读取元素。', 'empty'));
     return card;
+  }
+  async function locatePosition(variableId, axis, offset) {
+    const data = state.snapshot.variables.find(item => item.id === variableId).data;
+    const window = data.matrixWindow;
+    if (window) {
+      const field = axis ? 'columnOffset' : 'rowOffset';
+      const size = axis ? window.columns : window.rows;
+      if (offset < window[field] || offset >= window[field] + size) {
+        await changeWindow(variableId, {matrixWindow: {...window, [field]: Math.floor(offset / size) * size}});
+      }
+    } else if (offset < data.offset || offset >= data.offset + data.limit) {
+      await changeWindow(variableId, {offset, limit: data.limit});
+    }
+    const card = [...$('data-views').querySelectorAll('.data-card')].find(item => item.dataset.variableId === variableId);
+    const value = offset + data.lowerBounds[axis];
+    const target = card?.querySelector(window ? `.grid-axis[data-axis="${axis}"][data-coordinate="${value}"]` : `.element[data-coordinates="${value}"]`);
+    target?.scrollIntoView({block:'nearest', inline:'nearest'});
   }
   function resetScroll(variableId) {
     const settings = state.dataSettings.get(variableId);
