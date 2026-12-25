@@ -84,7 +84,7 @@ export function createExecution({
       result = await CellAccess.revealWindows(result, options => client.request('/api/window', {
         sessionId: client.sessionId,
         ...options
-      }));
+      }), state.dataSettings);
     } catch (error) {
       restoreError = error;
     }

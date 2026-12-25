@@ -31,7 +31,7 @@ export function indexModel(variable, settings, snapshot, candidates) {
   const available = candidates.filter(isIndexCandidate);
   const model = auto.map((ids, axis) => {
     const mode = settings.axisModes[axis] ||= {fixed: [], hidden: []};
-    const choices = new Set([...available.map(item => item.id), ...ids, ...mode.fixed, ...mode.hidden]);
+    const choices = new Set([...available.map(item => item.id), ...ids, ...mode.fixed, ...mode.hidden, ...(settings.follow?.axis === axis ? [settings.follow.id] : [])]);
     return [...choices].map(id => {
       const item = snapshot.variables.find(item => item.id === id);
       if (item) settings.indexMetadata[id] = {name: item.name, indexColor: item.indexColor, kind: item.kind};

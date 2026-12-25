@@ -421,7 +421,7 @@ export function createData({
       }
     }
     content.append(tools);
-    const indexPositions = indexedSequence ? model[0].filter(m => m.shown) : [];
+    const indexPositions = indexedSequence ? model[0] : [];
     const axes = model ? 0 : 1;
     const values = [];
     const selectors = node('div', undefined, 'index-controls');
@@ -497,7 +497,7 @@ export function createData({
       cell.dataset.variableId = variable.id;
       cell.dataset.value = element.value ?? '';
       cell.dataset.valueState = actions.valueState(element);
-      const sequenceMarkers = indexPositions.filter(item => item.position === String(element.coordinates[0]));
+      const sequenceMarkers = indexPositions.filter(item => (item.shown || item.id === settings.follow?.id) && item.position === String(element.coordinates[0]));
       const matches = model ? sequenceMarkers.length > 0 : !outside && values[0] === BigInt(element.coordinates[0]);
       if (sequenceMarkers.length) cell.dataset.indexProtected = 'true';
       if (matches) {
@@ -578,11 +578,23 @@ export function createData({
     scroll.append(grid);
     content.append(scroll);
     if (model) {
+      const primary = [...access.writes, ...access.reads, ...access.uses][0];
+      const jump = (text, key) => {
+        const control = node('button', text, 'access-locate');
+        control.type = 'button';
+        control.addEventListener('click', () => locateAccess(variable.id, key));
+        tools.append(control);
+      };
+      if (primary && settings.follow) jump('定位读写', primary);
+      for (const key of access.reads) {
+        if (key !== primary) jump('定位读取 [' + key.split(',').join('][') + ']', key);
+      }
       const locate = member => locatePosition(variable.id, member.axis, member.offset);
       indexControls(card, variable, settings, model, renderData, locate, member => {
         settings.follow = member ? {axis: member.axis, id: member.id, name: member.short} : null;
         renderData();
         if (member?.offset != null) locate(member);
+        else if (!member && primary) locateAccess(variable.id, primary);
       });
     }
     if (numericGrid) {
@@ -591,6 +603,24 @@ export function createData({
     }
     if (!data.elements.length && !data.rowLengths?.length) content.append(node('p', data.state === 'ok' ? '当前容器为空。' : data.note || '无法可靠读取元素。', 'empty'));
     return card;
+  }
+  async function locateAccess(variableId, key) {
+    const data = state.snapshot.variables.find(item => item.id === variableId).data;
+    const coordinates = key.split(',').map(Number);
+    if (!data.elements.some(e => e.coordinates.join(',') === key)) {
+      if (data.matrixWindow) {
+        const window = data.matrixWindow;
+        const [row, col] = coordinates.map((value, i) => value - data.lowerBounds[i]);
+        await changeWindow(variableId, {matrixWindow: {...window,
+          rowOffset: Math.floor(row / window.rows) * window.rows,
+          columnOffset: Math.floor(col / window.columns) * window.columns}});
+      } else {
+        const index = coordinates[0] - data.lowerBounds[0];
+        await changeWindow(variableId, {offset: Math.floor(index / data.limit) * data.limit, limit: data.limit});
+      }
+    }
+    const card = [...$('data-views').querySelectorAll('.data-card')].find(item => item.dataset.variableId === variableId);
+    if (card) CellAccess.revealCells(card, [card.querySelector(`[data-coordinates="${key}"]`)]);
   }
   async function locatePosition(variableId, axis, offset) {
     const data = state.snapshot.variables.find(item => item.id === variableId).data;
@@ -606,8 +636,7 @@ export function createData({
     }
     const card = [...$('data-views').querySelectorAll('.data-card')].find(item => item.dataset.variableId === variableId);
     const value = offset + data.lowerBounds[axis];
-    const target = card?.querySelector(window ? `.grid-axis[data-axis="${axis}"][data-coordinate="${value}"]` : `.element[data-coordinates="${value}"]`);
-    target?.scrollIntoView({block:'nearest', inline:'nearest'});
+    if (card) CellAccess.revealCells(card, [], {axis, position: value});
   }
   function resetScroll(variableId) {
     const settings = state.dataSettings.get(variableId);

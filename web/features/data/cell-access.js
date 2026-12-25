@@ -1,5 +1,27 @@
 // 格子访问展示只消费快照中的 arrayAccess，不推测 C++ 执行路径。
-let lastAccessViewKey = '';
+import { positionOf } from './index-markers.js';
+
+function followTarget(snapshot, data, settings) {
+  const follow = settings?.follow;
+  if (!follow) return null;
+  const item = snapshot.variables.find(v => v.id === follow.id);
+  const {offset, position} = positionOf(data, follow.axis, item);
+  return offset == null ? null : {axis: follow.axis, offset, position};
+}
+
+function targetsForWindow(data, access, follow) {
+  if (!follow) return access;
+  const {axis, offset} = follow;
+  if (!data.matrixWindow) return [{coordinates:[offset + data.lowerBounds[0]]}];
+  const {rowOffset, columnOffset} = data.matrixWindow;
+  const points = access.length ? access : [{coordinates: [rowOffset + data.lowerBounds[0], columnOffset + data.lowerBounds[1]]}];
+  return points.map(item => {
+    const coordinates = [...item.coordinates];
+    coordinates[axis] = offset + data.lowerBounds[axis];
+    return {coordinates};
+  });
+}
+
 function matrixWindowForAccess(data, targets) {
   const points = targets.map(item => item.coordinates.map((coordinate, axis) => coordinate - data.lowerBounds[axis]))
     .filter(point => point.length === 2 && point.every((coordinate, axis) => Number.isSafeInteger(coordinate) && coordinate >= 0 && coordinate < data.shape[axis]));
@@ -25,16 +47,17 @@ function matrixWindowForAccess(data, targets) {
   }
   const [rowOffset, columnOffset] = [rows, columns].map((size, axis) => {
     const { low, high, span, primary } = bounds[axis];
+    const current = axis ? data.matrixWindow.columnOffset : data.matrixWindow.rowOffset;
+    if (low >= current && high < current + size) return current;
     const pageStart = Math.floor(primary / size) * size;
     // 同一窗放得下的目标一起展示，否则优先定位写入目标。
     return span <= size ? Math.min(low, Math.max(pageStart, high - size + 1)) : pageStart;
   });
   return { rowOffset, columnOffset, rows, columns };
 }
-async function revealWindows(result, loadWindow) {
+async function revealWindows(result, loadWindow, settings) {
   if (result.status !== 'paused') return result;
-  const access = result.arrayAccess;
-  if (!access) return result;
+  const access = result.arrayAccess || {writes: [], reads: []};
   for (const original of result.variables || []) {
     const variable = result.variables.find(item => item.id === original.id);
     const data = variable.data;
@@ -42,13 +65,14 @@ async function revealWindows(result, loadWindow) {
     const writes = access.writes.filter(item => item.variableId === variable.id);
     const reads = access.reads.filter(item => item.variableId === variable.id);
     const uses = (access.uses || []).filter(item => item.variableId === variable.id);
-    const targets = [...writes, ...reads, ...uses];
+    const follow = followTarget(result, data, settings.get(variable.id));
+    const targets = targetsForWindow(data, [...writes, ...reads, ...uses], follow);
     if (!targets.length) continue;
     const loaded = new Set(data.elements.map(item => item.coordinates.join(',')));
     if (targets.every(item => loaded.has(item.coordinates.join(',')))) continue;
     if (data.matrixWindow) {
       const matrixWindow = matrixWindowForAccess(data, targets);
-      if (matrixWindow) result = await loadWindow({ runId: result.runId, variableId: variable.id, matrixWindow });
+      if (matrixWindow && Object.keys(matrixWindow).some(key => matrixWindow[key] !== data.matrixWindow[key])) result = await loadWindow({ runId: result.runId, variableId: variable.id, matrixWindow });
       continue;
     }
     const flatten = item => item.coordinates.reduce((index, value, axis) => index * data.shape[axis] + value - (data.lowerBounds[axis] || 0), 0);
@@ -103,33 +127,57 @@ function appendUseNote(summary, access) {
     summary.append(useNote);
   }
 }
+// 只移动放不下目标的轴。轴标题固定时遮住的区域不计入可见宽高。
+export function revealCells(card, cells, follow = null) {
+  const scroll = card.querySelector('.structure-scroll');
+  const bounds = scroll.getBoundingClientRect();
+  const matrix = card.dataset.kind === 'matrix';
+  const corner = card.querySelector('.grid-name')?.getBoundingClientRect();
+  const targets = cells.filter(Boolean);
+  for (const vertical of [false, true]) {
+    const axis = matrix && !vertical ? 1 : 0;
+    const tracked = follow && (!vertical || matrix) && follow.axis === axis;
+    const target = tracked ? card.querySelector(matrix
+      ? `.grid-axis[data-axis="${axis}"][data-coordinate="${follow.position}"]`
+      : `.element[data-coordinates="${follow.position}"]`) : targets[0];
+    if (!target) continue;
+    const start = vertical ? 'top' : 'left';
+    const end = vertical ? 'bottom' : 'right';
+    const low = bounds[start] + (vertical ? corner?.height || 0 : corner?.width || 0);
+    const high = bounds[start] + (vertical ? scroll.clientHeight : scroll.clientWidth);
+    const rects = (tracked ? [target] : targets).map(el => el.getBoundingClientRect());
+    let first = Math.min(...rects.map(r => r[start]));
+    let last = Math.max(...rects.map(r => r[end]));
+    if (last - first > high - low) {
+      first = rects[0][start];
+      last = rects[0][end];
+    }
+    const delta = first < low ? Math.floor(first - low) : last > high ? Math.ceil(last - high) : 0;
+    if (vertical) scroll.scrollTop += delta;
+    else scroll.scrollLeft += delta;
+  }
+}
+
 function focus(container, snapshot, dataSettings) {
-  const accessKey = snapshot ? `${snapshot.runId}:${snapshot.step}` : '';
-  if (accessKey !== lastAccessViewKey) {
-    lastAccessViewKey = accessKey;
-    for (const card of container.querySelectorAll('.data-card[open]')) {
-      const scroll = card.querySelector('.structure-scroll');
-      const cells = [...card.querySelectorAll('.access-write, .access-read, .access-use')];
-      if (!cells.length) continue;
-      const target = card.querySelector('.access-write') || cells[0];
-      const bounds = scroll.getBoundingClientRect();
-      const rects = cells.map(cell => cell.getBoundingClientRect());
-      const left = Math.min(...rects.map(rect => rect.left)),
-        right = Math.max(...rects.map(rect => rect.right));
-      const rect = target.getBoundingClientRect();
-      if (right - left <= scroll.clientWidth && (left < bounds.left || right > bounds.right)) scroll.scrollLeft += left - bounds.left - 8;else if (rect.left < bounds.left || rect.right > bounds.right) scroll.scrollLeft += rect.left - bounds.left - scroll.clientWidth / 2 + rect.width / 2;
-      if (rect.top < bounds.top || rect.bottom > bounds.bottom) scroll.scrollTop += rect.top - bounds.top;
-      const settings = dataSettings.get(card.dataset.variableId);
-      settings.scrollLeft = scroll.scrollLeft;
-      settings.scrollTop = scroll.scrollTop;
-    }
-    const primary = container.querySelector('.access-write') || container.querySelector('.access-read') || container.querySelector('.access-use');
-    if (primary?.closest('.data-card')?.open) {
-      const body = primary.closest('.data-body');
-      const bounds = body.getBoundingClientRect(),
-        rect = primary.getBoundingClientRect();
-      if (rect.top < bounds.top || rect.bottom > bounds.bottom) body.scrollTop += rect.top - bounds.top - body.clientHeight / 2 + rect.height / 2;
-    }
+  if (!snapshot) return;
+  const step = snapshot.runId + ':' + snapshot.step;
+  let primary;
+  for (const card of container.querySelectorAll('.data-card[open]')) {
+    const settings = dataSettings.get(card.dataset.variableId);
+    if (settings.viewStep === step) continue;
+    settings.viewStep = step;
+    const variable = snapshot.variables.find(item => item.id === card.dataset.variableId);
+    const follow = followTarget(snapshot, variable.data, settings);
+    const cells = [...card.querySelectorAll('[data-access]')].sort((a,b) =>
+      Number(b.classList.contains('access-write')) - Number(a.classList.contains('access-write')));
+    revealCells(card, cells, follow);
+    const target = follow ? card.querySelector(`.index-pointer[data-axis="${follow.axis}"][data-position="${follow.position}"]`) : cells[0];
+    if (target && (!primary || target.classList.contains('access-write'))) primary = target;
+  }
+  if (primary) {
+    const body = primary.closest('.data-body');
+    const bounds = body.getBoundingClientRect(), rect = primary.getBoundingClientRect();
+    if (rect.top < bounds.top || rect.bottom > bounds.bottom) body.scrollTop += rect.top - bounds.top - body.clientHeight / 2 + rect.height / 2;
   }
 }
 function animate(animateFeedback) {
