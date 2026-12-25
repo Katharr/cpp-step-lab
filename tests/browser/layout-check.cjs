@@ -360,7 +360,8 @@ const onlyMock = process.argv.includes('--mock');
             assert.equal(result.rows, 1, `${length} 格在 ${size.width}px 下发生折行`);
             assert.equal(result.count, length);
             assert.equal(result.readable, true, '长数字完整显示且至少 20px');
-            if (length >= 30) assert.ok(result.scrollWidth > result.clientWidth, '长数组应在内部横滚');
+            assert.ok(result.scrollWidth >= length * 52, '各列至少保留设计宽度');
+            if (length * 52 > result.clientWidth) assert.ok(result.scrollWidth > result.clientWidth, '放不下的长数组应在内部横滚');
           }
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '整页不能横向溢出');
         }
@@ -369,7 +370,7 @@ const onlyMock = process.argv.includes('--mock');
         await action('next');
         assert.equal(await page.locator('[data-structure="a"] .structure-scroll').evaluate((element) => element.scrollLeft), position, '单步保留横滚位置');
         await page.locator('[data-structure="a"]').locator('.index-trigger').click();
-      await page.locator('[data-structure="a"]').getByLabel('固定下标 i', {exact:true}).click();
+        await page.locator('[data-structure="a"]').getByLabel('固定下标 i', {exact:true}).click();
         assert.equal(await page.locator('[data-structure="a"] .structure-scroll').evaluate((element) => element.scrollLeft), position, '下标设置保留横滚位置');
         assert.equal(await page.locator('[data-structure="a"] .index-pointer:not(.index-ghost)[data-position="0"]').count(), 1, '变化与下标状态可以同时呈现');
         assert.match(await page.locator('[data-structure="a"] .index-pointer:not(.index-ghost)').textContent(), /^i$/);

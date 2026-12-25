@@ -105,6 +105,29 @@ int main() {
                 self.assertEqual(variable(current, 'a')['data']['elements'][-1]['value'], '9')
                 session.close()
 
+    def test_grid_prefix_sum_with_array_and_vector(self):
+        for declaration in ('int a[4] = {6, 1, 3, 9}, b[4] = {6};',
+                            'std::vector<int> a = {6, 1, 3, 9}, b = {6, 0, 0, 0};'):
+            with self.subTest(declaration=declaration):
+                session = self.start("""#include <vector>
+int main() {
+    """ + declaration + """ // a：原序列，b：前缀和
+    for (int j = 1; j < 4; j++) { // j：当前下标
+        b[j] = b[j-1] + a[j];
+    }
+    return 0;
+}
+""")
+                current = self.until(session, 'return 0')
+                a, b = (variable(current, name) for name in 'ab')
+                self.assertEqual([e['value'] for e in b['data']['elements']], ['6', '7', '10', '19'])
+                steps = [s['arrayAccess'] for s in session.history if s['arrayAccess']['writes']]
+                self.assertEqual(len(steps), 3)
+                self.assertEqual(steps[-1]['writes'], [{'variableId': b['id'], 'coordinates': [3]}])
+                self.assertCountEqual(steps[-1]['reads'], [{'variableId': b['id'], 'coordinates': [2]},
+                                                         {'variableId': a['id'], 'coordinates': [3]}])
+                session.close()
+
     def test_binary_search_index_relationships_follow_real_snapshots(self):
         session = self.start((Path(__file__).parents[1] / 'fixtures/cpp/binary_indices.cpp').read_text(encoding='utf-8'))
         current = self.until(session, 'if (a[m]')
