@@ -81,6 +81,35 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
     await page.locator('#history-prev').click();
     await page.locator('#history-prev').click();
     assert.equal(await sequence.locator('[data-coordinates="26"]').getAttribute('data-range-state'), 'written');
+    await page.locator('#history-latest').click();
+    await page.locator('#stop').click();
+    await page.locator('#start:enabled').waitFor();
+    await page.locator('#source').fill(require('node:fs').readFileSync(
+      require('node:path').join(__dirname, '../fixtures/cpp/grid_follow.cpp'), 'utf8'));
+    await page.locator('#start').click();
+    await page.locator('#next:enabled').waitFor();
+    for (let s = 0; s < 6 && !await card.locator('.index-pointer[data-axis="1"]').count(); s++) await next();
+    await card.locator('.index-trigger').click();
+    await card.getByRole('tab', {name:/列下标/}).click();
+    await card.getByLabel('固定下标 j').click();
+    await card.getByLabel('跟随 j').click();
+    await page.keyboard.press('Escape');
+    await next();
+    const inView = target => target.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const scroll = el.closest('.structure-scroll');
+      const bounds = scroll.getBoundingClientRect();
+      return box.bottom <= bounds.top + scroll.clientHeight && box.top >= bounds.top &&
+        box.left >= bounds.left && box.right <= bounds.left + scroll.clientWidth;
+    });
+    assert.ok(await inView(card.locator('.grid-axis[data-axis="0"][data-coordinate="29"]')), '未跟随的行轴应优先定位写入行');
+    assert.ok(await inView(card.locator('.index-pointer[data-axis="1"][data-position="1"]')));
+    await next();
+    assert.ok(await inView(card.locator('.index-pointer[data-axis="1"][data-position="67"]')));
+    await next();
+    await card.getByText('定位读写', {exact:true}).click();
+    await page.locator('#next:enabled').waitFor();
+    assert.ok(await inView(cell('29,99')));
     assert.deepEqual(errors, []);
     console.log('通过：真实二维向量、空行、精度、指向与点选、同值写入及历史');
   } finally {

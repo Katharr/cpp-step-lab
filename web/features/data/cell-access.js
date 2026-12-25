@@ -170,7 +170,16 @@ function focus(container, snapshot, dataSettings) {
     const follow = followTarget(snapshot, variable.data, settings);
     const cells = [...card.querySelectorAll('[data-access]')].sort((a,b) =>
       Number(b.classList.contains('access-write')) - Number(a.classList.contains('access-write')));
-    revealCells(card, cells, follow);
+    if (follow && variable.data.matrixWindow) {
+      // 写入格可能在跟随轴的窗口外，另一轴仍要使用它的真实行号或列号。
+      const axis = 1 - follow.axis;
+      const access = coordinates(snapshot.arrayAccess, variable.id);
+      const headers = [...access.writes, ...access.reads, ...access.uses].map(key =>
+        card.querySelector(`.grid-axis[data-axis="${axis}"][data-coordinate="${key.split(',')[axis]}"]`));
+      revealCells(card, headers, follow);
+    } else {
+      revealCells(card, cells, follow);
+    }
     const target = follow ? card.querySelector(`.index-pointer[data-axis="${follow.axis}"][data-position="${follow.position}"]`) : cells[0];
     if (target && (!primary || target.classList.contains('access-write'))) primary = target;
   }
