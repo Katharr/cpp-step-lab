@@ -24,6 +24,13 @@ class SourceFacts:
                 name = node.child_by_field_name("declarator" if node.type == "function_declarator" else "name")
                 if name is not None:
                     self.custom_callables.add(self.text(name))
+            if node.type == "parameter_declaration":
+                base = node.child_by_field_name("declarator")
+                while base is not None and base.type != "identifier":
+                    base = base.child_by_field_name("declarator") or next(iter(base.named_children), None)
+                if base is not None:
+                    self.declarations[(base.start_point.row + 1, self.text(base))] = {
+                        "initialized": True, "node": node, "value": None}
             if node.type == "declaration":
                 for declarator in node.children_by_field_name("declarator"):
                     base = declarator.child_by_field_name("declarator") if declarator.type == "init_declarator" else declarator
@@ -100,11 +107,20 @@ class SourceFacts:
                 if declared != name or fact["node"].start_byte > node.start_byte:
                     continue
                 scope = fact["node"].parent
-                while scope.parent and scope.type not in ("compound_statement", "for_statement", "translation_unit"):
+                while scope.parent and scope.type not in ("compound_statement", "for_statement", "function_definition", "translation_unit"):
                     scope = scope.parent
                 if scope.start_byte <= node.start_byte < scope.end_byte:
                     matches.append((scope.end_byte - scope.start_byte, -line, (line, name)))
             return min(matches)[2] if matches else None
+
+        def direct_identifiers(expression):
+            # a[b[i]] 中 i 只标在 b 上，外层的实际访问由独立证据确定。
+            if expression.type == "subscript_expression":
+                return
+            if expression.type == "identifier":
+                yield expression
+            for child in expression.named_children:
+                yield from direct_identifiers(child)
 
         direct = {}
         for node in walk(self.tree.root_node):
@@ -125,13 +141,13 @@ class SourceFacts:
                         if parent.type in ("for_statement", "while_statement", "do_statement"):
                             region = parent
                             break
-                        if region == node and parent.type.endswith("statement"):
+                        if region == node and (parent.type == "declaration" or parent.type.endswith("statement")):
                             region = parent
                         parent = parent.parent
                     active = (region.start_byte <= offset < region.end_byte if offset is not None else
                               line is None or region.start_point.row + 1 <= line <= region.end_point.row + 1)
                     if active:
-                        direct.setdefault((array, axis), set()).update(resolve(part) for part in walk(indices) if part.type == "identifier")
+                        direct.setdefault((array, axis), set()).update(resolve(part) for part in direct_identifiers(indices))
         for seeds in direct.values():
             seeds.discard(None)
         self.index_cache[key] = direct

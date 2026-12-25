@@ -16,15 +16,8 @@ const base = process.env.CODE_LAB_URL || 'http://127.0.0.1:8765';
   };
   try {
     await page.goto(base);
-    await page.locator('#source').fill(`#include <vector>
-int main() {
-    std::vector<std::vector<long long>> a = {{-12, 0, 9007199254740993LL}, {8}, {}}; // a：不等长表
-    int i = 0, j = 1; // i：行，j：列
-    a[i][j] = a[i][j];
-    a[1].resize(251);
-    a[1].resize(1);
-    return 0;
-}`);
+    await page.locator('#source').fill(require('node:fs').readFileSync(
+      require('node:path').join(__dirname, '../fixtures/cpp/grid_inspection.cpp'), 'utf8'));
     await page.locator('#start').click();
     await page.locator('#next:enabled').waitFor();
     for (let step = 0; step < 8 && !await cell('0,1').count(); step++) await next();

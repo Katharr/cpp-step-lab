@@ -7,20 +7,12 @@ import unittest
 from code_lab.debugger.session import DebugSession
 from code_lab.snapshots.builder import SnapshotBuilder
 from tests.integration.test_session import variable
+from tests.support.paths import CPP_CASES
 
 
 class StructureTests(unittest.TestCase):
     def test_grid_axes_use_direct_subscripts_in_the_current_frame(self):
-        session = self.start("""#include <vector>
-int main() {
-    int a[3][3] = {}; // a：矩阵
-    std::vector<int> b(3); // b：列和
-    int i = 2, j = 1; // i：列号，j：行号
-    b[i] += a[j][i-1];
-    a[i][i] = 0;
-    return 0;
-}
-""")
+        session = self.start((CPP_CASES / "grid_axes.cpp").read_text(encoding="utf-8"))
         current = self.until(session, 'b[i] +=')
         a, b, i, j = (variable(current, name)['id'] for name in 'abij')
         self.assertEqual(current['indexAxes'][a], [[j], [i]])
@@ -30,19 +22,15 @@ int main() {
         self.assertEqual(current['indexAssociations'][b], [])
         refreshed = session.window(session.run_id, a, matrix_window=dict(rowOffset=1, columnOffset=1, rows=2, columns=2))
         self.assertEqual(refreshed['indexAxes'], current['indexAxes'])
+        nested = self.until(session, 'int s =')
+        self.assertEqual(nested['indexAxes'][a], [[j], []])
+        self.assertEqual(nested['indexAxes'][b], [[i]])
+        after = self.until(session, 'j++')
+        self.assertEqual(after['indexAxes'][a], [[], []])
+        self.assertEqual(after['indexAxes'][b], [[]])
 
     def test_ragged_vector_windows_preserve_real_rows_and_history(self):
-        session = self.start("""#include <vector>
-int main() {
-    std::vector<std::vector<int>> a = {{4, 0, 7}, {8}, {}}; // a：不等长的表
-    int i = 1, j = 2; // i：行号，j：列号
-    a[i].resize(301);
-    a[i][j] = a[0][j];
-    a[i].resize(1);
-    a.clear();
-    return 0;
-}
-""", standard="c++11")
+        session = self.start((CPP_CASES / "grid_ragged.cpp").read_text(encoding="utf-8"), standard="c++11")
         first = self.until(session, 'resize(301)')
         a = variable(first, 'a')
         data = a['data']
@@ -71,27 +59,9 @@ int main() {
         self.assertEqual(variable(session.history[grown['step']], 'a')['data']['rowLengths'], [3, 301, 0])
 
     def test_matrix_same_value_copy_traversal_and_reference(self):
-        for declaration in ('int a[2][3] = {{4, 0, 7}, {1, 8, 8}};',
-                            'std::vector<std::vector<int>> a = {{4, 0, 7}, {1, 8, 8}};'):
-            with self.subTest(declaration=declaration):
-                session = self.start("""#include <vector>
-void f(int &x) { // x：要更新的元素
-    x = 9;
-}
-int main() {
-    """ + declaration + """ // a：按列求和的矩阵
-    int i = 1, j = 2; // i：行号，j：列号
-    int s = 0; // s：列和
-    a[i][j] = a[i][j-1];
-    j++;
-    j = 2;
-    for (i = 0; i < 2; i++) {
-        s += a[i][j];
-    }
-    f(a[1][2]);
-    return 0;
-}
-""")
+        for kind in ('array', 'vector'):
+            with self.subTest(kind=kind):
+                session = self.start((CPP_CASES / f"grid_matrix_{kind}.cpp").read_text(encoding="utf-8"))
                 current = self.until(session, 'j++')
                 a = variable(current, 'a')['id']
                 self.assertEqual(current['arrayAccess']['reads'], [{'variableId': a, 'coordinates': [1, 1]}])
@@ -106,18 +76,9 @@ int main() {
                 session.close()
 
     def test_grid_prefix_sum_with_array_and_vector(self):
-        for declaration in ('int a[4] = {6, 1, 3, 9}, b[4] = {6};',
-                            'std::vector<int> a = {6, 1, 3, 9}, b = {6, 0, 0, 0};'):
-            with self.subTest(declaration=declaration):
-                session = self.start("""#include <vector>
-int main() {
-    """ + declaration + """ // a：原序列，b：前缀和
-    for (int j = 1; j < 4; j++) { // j：当前下标
-        b[j] = b[j-1] + a[j];
-    }
-    return 0;
-}
-""")
+        for kind in ('array', 'vector'):
+            with self.subTest(kind=kind):
+                session = self.start((CPP_CASES / f"grid_prefix_{kind}.cpp").read_text(encoding="utf-8"))
                 current = self.until(session, 'return 0')
                 a, b = (variable(current, name) for name in 'ab')
                 self.assertEqual([e['value'] for e in b['data']['elements']], ['6', '7', '10', '19'])
@@ -127,6 +88,15 @@ int main() {
                 self.assertCountEqual(steps[-1]['reads'], [{'variableId': b['id'], 'coordinates': [2]},
                                                          {'variableId': a['id'], 'coordinates': [3]}])
                 session.close()
+
+    def test_recursive_vector_axes_use_their_own_parameter(self):
+        session = self.start((CPP_CASES / "grid_recursion.cpp").read_text(encoding="utf-8"))
+        current = self.until(session, 'return a', 'step')
+        for frame in range(3):
+            a = variable(current, 'a', frame)
+            i = variable(current, 'i', frame)
+            j = variable(current, 'j', frame)
+            self.assertEqual(current['indexAxes'][a['id']], [[i['id']], [j['id']]])
 
     def test_binary_search_index_relationships_follow_real_snapshots(self):
         session = self.start((Path(__file__).parents[1] / 'fixtures/cpp/binary_indices.cpp').read_text(encoding='utf-8'))
