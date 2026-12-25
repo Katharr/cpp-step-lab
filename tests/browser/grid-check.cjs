@@ -46,7 +46,16 @@ int main() {
     assert.equal(await output.textContent(), '');
     for (let step = 0; step < 4 && !await cell('0,1').getAttribute('data-access'); step++) await next();
     assert.equal(await cell('0,1').getAttribute('data-access'), 'read-write');
+    const before = await cell('0,1').evaluate(n => getComputedStyle(n).backgroundColor);
+    await card.locator('.range-options summary').click();
+    await card.getByLabel('a 有效范围行终点').fill('2');
+    await card.getByLabel('a 有效范围列终点').fill('j');
+    await card.getByText('应用有效范围').click();
+    assert.equal(await cell('0,1').getAttribute('data-range-state'), 'outside');
+    assert.equal(await cell('0,1').evaluate(n => getComputedStyle(n).backgroundColor), before);
     await next();
+    assert.equal(await cell('1,1').getAttribute('data-range-state'), 'inside');
+    assert.equal(await cell('1,0').getAttribute('data-range-state'), 'outside');
     assert.equal(await card.locator('[data-access]').count(), 0);
     await next();
     await page.locator('#history-prev').click();

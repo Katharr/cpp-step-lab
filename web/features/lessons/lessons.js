@@ -148,6 +148,7 @@ export function createLessons({
       if (item && typeof item.id === 'string') {
         const prefixLimit = Number.isInteger(item.prefixLimit) && item.prefixLimit >= 1 && item.prefixLimit <= 200 ? item.prefixLimit : 50;
         const bound = value => typeof value === 'string' && value.length <= 64 && /^(?:-?\d+|[A-Za-z_]\w*)$/.test(value);
+        const valid = range => bound(range?.start) && bound(range?.end);
         const validRange = item.validRange;
         state.dataSettings.set(item.id, {
           open: Boolean(item.open),
@@ -161,7 +162,8 @@ export function createLessons({
           follow: [0,1].includes(item.follow?.axis) && typeof item.follow.id === 'string' ? item.follow : null,
           prefixLimit,
           prefixApplied: Boolean(item.prefixApplied),
-          validRange: bound(validRange?.start) && bound(validRange?.end) ? { start: validRange.start, end: validRange.end } : undefined
+          validRange: Array.isArray(validRange) && validRange.length === 2 && validRange.every(valid)
+            ? validRange : valid(validRange) ? { start: validRange.start, end: validRange.end } : undefined
         });
       }
     }

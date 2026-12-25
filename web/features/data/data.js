@@ -141,12 +141,12 @@ export function createData({
     openPanel?.restorePanel?.();
   }
   function writtenIndices(views) {
-    const written = new Map(views.filter(variable => variable.data.kind === 'array' && !state.dataSettings.get(variable.id)?.validRange)
+    const written = new Map(views.filter(variable => variable.data.kind !== 'string' && !state.dataSettings.get(variable.id)?.validRange)
       .map(variable => [variable.id, new Set()]));
     if (!written.size) return written;
     const collect = snapshot => {
       for (const { variableId, coordinates } of snapshot.arrayAccess?.writes || []) {
-        if (coordinates.length === 1) written.get(variableId)?.add(coordinates[0]);
+        written.get(variableId)?.add(coordinates.join(','));
       }
     };
     const snapshot = state.snapshot;
@@ -156,7 +156,7 @@ export function createData({
     collect(snapshot);
     return written;
   }
-  function arrayRange(data, bounds, candidates) {
+  function arrayRange(data, bounds, candidates, axis) {
     const integer = text => /^-?\d+$/.test(text ?? '') ? BigInt(text) : null;
     const resolve = text => {
       const literal = integer(text);
@@ -168,8 +168,8 @@ export function createData({
     const end = resolve(bounds.end);
     const description = `有效范围 ${bounds.start}…${bounds.end}`;
     if (start === null || end === null) return { label: `${description} · 待确认` };
-    const lower = BigInt(data.lowerBounds[0] || 0);
-    const upper = lower + BigInt(data.total) - 1n;
+    const lower = BigInt(data.lowerBounds[axis] || 0);
+    const upper = lower + BigInt(data.shape[axis] || 0) - 1n;
     if (start < lower || start > upper + 1n || end < start - 1n || end > upper) return { label: `${description} · 不在数组容量内` };
     return {
       start, end,
@@ -191,8 +191,14 @@ export function createData({
       input.setAttribute('aria-label', `${variable.name} 有效范围${name}`);
       return input;
     };
-    const start = bound('起点', settings.validRange?.start ?? '1', '1');
-    const end = bound('终点', settings.validRange?.end ?? '', '如 5 或 m');
+    const matrix = variable.data.kind === 'matrix';
+    const inputs = (matrix ? ['行','列'] : ['']).map((axis, i) => {
+      const range = matrix ? settings.validRange?.[i] : settings.validRange;
+      const start = bound(axis + '起点', range?.start ?? '1', '1');
+      const end = bound(axis + '终点', range?.end ?? '', i ? '如 5 或 m' : '如 5 或 n');
+      form.append(label(axis + '从 ', start), label('到 ', end));
+      return {start, end};
+    });
     const apply = node('button', '应用有效范围');
     apply.type = 'submit';
     const clear = node('button', '恢复自动标记');
@@ -207,15 +213,15 @@ export function createData({
       close();
       renderData();
     });
-    form.append(label('从 ', start), label('到 ', end), apply, clear);
+    form.append(apply, clear);
     form.addEventListener('submit', event => {
       event.preventDefault();
-      const bounds = { start: start.value.trim(), end: end.value.trim() };
-      if (![bounds.start, bounds.end].every(text => /^(?:-?\d+|[A-Za-z_]\w*)$/.test(text) && text.length <= 64)) {
+      const bounds = inputs.map(({start, end}) => ({start: start.value.trim(), end: end.value.trim()}));
+      if (!bounds.flatMap(b => [b.start, b.end]).every(text => /^(?:-?\d+|[A-Za-z_]\w*)$/.test(text) && text.length <= 64)) {
         notice('有效范围的起点和终点须填写整数或整数变量名。');
         return;
       }
-      settings.validRange = bounds;
+      settings.validRange = matrix ? bounds : bounds[0];
       close();
       notice();
       renderData();
@@ -357,11 +363,13 @@ export function createData({
       settings.prefixLimit = Number.isInteger(data.limit) && data.limit >= 1 && data.limit <= 200 ? data.limit : 50;
     }
     const indexedSequence = data.kind === 'array' || data.kind === 'vector';
-    const array = data.kind === 'array';
-    const range = array && settings.validRange ? arrayRange(data, settings.validRange, candidates) : null;
-    const membership = coordinate => {
-      if (range?.start !== undefined) return coordinate >= range.start && coordinate <= range.end ? 'inside' : 'outside';
-      return written?.has(coordinate) ? 'written' : '';
+    const bounds = settings.validRange;
+    const ranges = !bounds ? [] : (Array.isArray(bounds) ? bounds : [bounds])
+      .map((range, axis) => arrayRange(data, range, candidates, axis));
+    const membership = coordinates => {
+      if (!ranges.length) return written?.has(coordinates.join(',')) ? 'written' : '';
+      if (ranges.some(range => range.start === undefined)) return '';
+      return ranges.every(({start,end}, axis) => coordinates[axis] >= start && coordinates[axis] <= end) ? 'inside' : 'outside';
     };
     const model = data.kind === 'string' ? null : indexModel(variable, settings, state.snapshot, candidates);
     state.dataSettings.set(variable.id, settings);
@@ -386,8 +394,8 @@ export function createData({
     if (data.note && data.kind !== 'string') content.append(node('p', data.note, 'data-note'));
     const tools = node('div', undefined, 'data-tools');
     tools.append(data.matrixWindow ? matrixWindowOptions(variable, settings) : linearWindowOptions(variable, settings));
-    if (array) {
-      const summary = range?.label ?? `有效范围 · ${written?.size ? `已写入 ${written.size} 格` : '暂无写入'}`;
+    if (model) {
+      const summary = ranges.length ? ranges.map((r, i) => (ranges.length > 1 ? ['行','列'][i] : '') + r.label).join(' · ') : `有效范围 · ${written?.size ? `已写入 ${written.size} 格` : '暂无写入'}`;
       tools.append(arrayRangeControls(variable, settings, summary, label));
     }
     if (data.kind === 'string') {
@@ -482,7 +490,7 @@ export function createData({
       const prior = priorElements.get(element.coordinates.join(','));
       const confirmed = (prior || priorVariable?.state !== 'ok') && actions.becameKnown(element, prior);
       const cell = node('div', undefined, 'element' + (element.changed || element.added || confirmed ? ' changed' : '') + (element.state !== 'ok' ? ' unknown' : ''));
-      const rangeState = membership(element.coordinates[0]);
+      const rangeState = membership(element.coordinates);
       if (rangeState) cell.dataset.rangeState = rangeState;
       cell.dataset.index = element.index;
       cell.dataset.coordinates = element.coordinates.join(',');
@@ -551,7 +559,7 @@ export function createData({
         fold.title = description;
         fold.setAttribute('aria-label', description);
         fold.setAttribute('aria-expanded', String(expanded));
-        if (array && rendered[start].cell.dataset.rangeState) fold.dataset.rangeState = rendered[start].cell.dataset.rangeState;
+        if (indexedSequence && rendered[start].cell.dataset.rangeState) fold.dataset.rangeState = rendered[start].cell.dataset.rangeState;
         const index = node('span', `[${first}…${last}]`, 'element-index');
         fold.append(node('span', '⋯', 'fold-symbol'));
         fold.addEventListener('click', () => {
