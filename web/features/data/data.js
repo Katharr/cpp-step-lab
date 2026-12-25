@@ -1,3 +1,4 @@
+import { matrixLayout, inspectGrid } from './grid.js';
 import { $, notice, node } from "../../shared/dom.js";
 import { mergeIndices, isIndexCandidate, indexChoices, markerValues, drawMarkers, addIndexBadges, indexColor } from './index-markers.js';
 import * as CellAccess from './cell-access.js';
@@ -127,16 +128,6 @@ export function createData({
     container.scrollTop = containerTop;
     container.scrollLeft = containerLeft;
     CellAccess.focus(container, state.snapshot, state.dataSettings);
-  }
-  function isNumericArrayZero(variable, element) {
-    if (element.state !== 'ok' || element.value === null || variable.data.kind === 'string') return false;
-    // 只确认内建数值元素；不能把 char 的 '0'、空指针或未知 typedef 当作数值零。
-    const type = (variable.type || '').replace(/\b(?:const|volatile)\b/g, '').trim();
-    const vector = type.match(/^std::(?:__debug::)?vector\s*<\s*([^,>]+)/);
-    const elementType = (vector ? vector[1] : type.replace(/\[[^\]]*\]/g, '')).replace(/\s+/g, ' ').trim();
-    if (!/^(?:(?:signed|unsigned)(?: (?:short(?: int)?|int|long(?: long)?(?: int)?))?|short(?: int)?|int|long(?: long)?(?: int)?|float|double|long double)$/.test(elementType)) return false;
-    // 检查尾数本身全为零，避免 Number('1e-999') 下溢而误判。
-    return /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:[eE][+-]?\d+)?[fFlL]?$/.test(String(element.value).trim());
   }
   function writtenIndices(views) {
     const written = new Map(views.filter(variable => variable.data.kind === 'array' && !state.dataSettings.get(variable.id)?.validRange)
@@ -296,6 +287,7 @@ export function createData({
     const sizes = [rows, columns];
     const axes = ['行', '列'];
     const range = axes.map((axis, i) => {
+      if (!shape[i]) return `无${axis}`;
       const start = lowerBounds[i] + origins[i];
       const end = lowerBounds[i] + Math.min(shape[i], origins[i] + sizes[i]) - 1;
       return `${axis} ${start === end ? start : `${start}–${end}`}`;
@@ -314,7 +306,7 @@ export function createData({
       input.type = 'number';
       input.required = true;
       input.min = String(lowerBounds[i]);
-      input.max = String(lowerBounds[i] + shape[i] - 1);
+      input.max = String(lowerBounds[i] + Math.max(1, shape[i]) - 1);
       input.value = String(lowerBounds[i] + origins[i]);
       input.setAttribute('aria-label', `${variable.name} ${axis}起点`);
       form.append(label(`${axis}起点 `, input));
@@ -372,10 +364,11 @@ export function createData({
       if (card.isConnected) settings.open = card.open;
     });
     const kind = { array: data.recordFields?.length ? '结构体数组' : '一维数组', vector: 'vector', string: '字符串' };
-    const shape = data.kind === 'matrix' ? `二维数组 · ${data.shape[0]} 行 × ${data.shape[1]} 列` : `${kind[data.kind]} · 长度 ${data.total}`;
+    const shape = data.kind === 'matrix' ? `${data.rowLengths ? '二维 vector' : '二维数组'} · ${data.shape[0]} 行 × ${data.shape[1]} 列` : `${kind[data.kind]} · 长度 ${data.total}`;
     const summary = node('summary', `${variable.name} · ${shape}${variable.kind === 'global' ? ' · 全局' : ''}`);
     const access = CellAccess.coordinates(state.snapshot?.arrayAccess, variable.id);
     CellAccess.appendUseNote(summary, access);
+    const output = node('output', '', 'grid-inspect');
     card.append(summary);
     const content = node('div', undefined, 'data-content');
     card.append(content);
@@ -456,13 +449,14 @@ export function createData({
     tools.append(info);
     const scroll = node('div', undefined, 'structure-scroll');
     const recordFields = data.kind === 'array' && data.recordFields?.length ? data.recordFields : null;
+    const numericGrid = !recordFields && (indexedSequence || data.kind === 'matrix');
     const nativeArray = indexedSequence || data.kind === 'matrix';
-    const grid = node('div', undefined, `element-grid ${nativeArray ? 'array-grid ' : ''}${data.kind === 'matrix' ? 'matrix-grid' : 'array-strip'}${recordFields ? ' record-array' : ''}${array ? ' array-index-tabs' : ''}`);
+    const grid = node('div', undefined, `element-grid ${nativeArray ? 'array-grid ' : ''}${data.kind === 'matrix' ? 'matrix-grid' : 'array-strip'}${recordFields ? ' record-array' : ''}${indexedSequence ? ' array-index-tabs' : ''}${numericGrid ? ' number-grid' : ''}`);
     const wrapCell = (cell, index) => {
       if (!nativeArray) return cell;
       const slot = node('div', undefined, 'array-slot');
       slot.append(cell);
-      if (array) {
+      if (indexedSequence) {
         const indexTab = node('span', undefined, 'array-index-tab');
         indexTab.append(index);
         slot.append(indexTab);
@@ -470,39 +464,8 @@ export function createData({
       }
       return slot;
     };
-    // 只为实际读取到的坐标生成行列，极宽矩阵也不会创建整行空格子。
-    const columns = [...new Set(data.elements.map(element => element.coordinates.at(-1)))].sort((a, b) => a - b);
-    const rows = [...new Set(data.elements.map(element => element.coordinates[0]))].sort((a, b) => a - b);
-    const tracks = coordinates => coordinates.flatMap((value, index) => index && value > coordinates[index - 1] + 1 ? [null, value] : [value]);
-    const columnTracks = tracks(columns);
-    const rowTracks = tracks(rows);
-    if (data.kind === 'matrix') {
-      grid.style.gridTemplateColumns = columnTracks.length ? `max-content repeat(${columnTracks.length}, minmax(var(--array-cell-min), max-content))` : 'max-content';
-      grid.setAttribute('aria-label', variable.name + ' 二维数组行列逻辑视图');
-      grid.append(node('span', '行 / 列', 'grid-axis'));
-      for (const column of columnTracks) {
-        const header = node('span', column === null ? '…' : '列 ' + column, 'grid-axis' + (column === null ? ' axis-gap' : ''));
-        if (column === null) header.title = '中间列未在当前窗口读取';
-        grid.append(header);
-      }
-      for (const row of rowTracks) {
-        const header = node('span', row === null ? '…' : '行 ' + row, 'grid-axis' + (row === null ? ' axis-gap' : ''));
-        if (row === null) header.title = '中间行未在当前窗口读取';
-        header.style.gridRow = rowTracks.indexOf(row) * 2 + 3;
-        header.style.gridColumn = 1;
-        grid.append(header);
-      }
-      const loaded = new Set(data.elements.map(element => element.coordinates.join(',')));
-      // 窗口可能在一行中间开始或结束，空位须区别于未初始化的已读取元素。
-      for (const row of rows) for (const column of columns) {
-        if (loaded.has(`${row},${column}`)) continue;
-        const unread = node('span', '未读取', 'matrix-unread');
-        unread.title = `[${row}][${column}] 不在当前读取窗口中`;
-        unread.style.gridRow = rowTracks.indexOf(row) * 2 + 3;
-        unread.style.gridColumn = columnTracks.indexOf(column) + 2;
-        grid.append(unread);
-      }
-    }
+    const place = data.kind === 'matrix' ? matrixLayout(grid, variable) : null;
+    if (numericGrid && indexedSequence) grid.dataset.name = variable.name;
     let marked = false;
     const rendered = [];
     const priorVariable = state.previous?.variables?.find(item => item.id === variable.id);
@@ -511,7 +474,6 @@ export function createData({
       const prior = priorElements.get(element.coordinates.join(','));
       const confirmed = (prior || priorVariable?.state !== 'ok') && actions.becameKnown(element, prior);
       const cell = node('div', undefined, 'element' + (element.changed || element.added || confirmed ? ' changed' : '') + (element.state !== 'ok' ? ' unknown' : ''));
-      if (!array && isNumericArrayZero(variable, element)) cell.classList.add('zero-value');
       const rangeState = membership(element.coordinates[0]);
       if (rangeState) cell.dataset.rangeState = rangeState;
       cell.dataset.index = element.index;
@@ -539,7 +501,7 @@ export function createData({
           return fieldValue;
         }));
       }
-      if (!array) cell.append(index);
+      if (!nativeArray) cell.append(index);
       cell.append(value);
       if (data.kind === 'string' && element.state === 'ok') {
         const character = String(element.value ?? '').match(/^\s*([+-]?\d+)\s+('.*')$/s);
@@ -553,11 +515,7 @@ export function createData({
       if (element.added) cell.title = `本步新增；当前：${element.value}`;else if (element.changed) cell.title = `上一步：${element.previousValue}；当前：${element.value}`;else if (confirmed) cell.title = `${actions.valueText(prior)} → ${element.value}`;
       CellAccess.mark(cell, element.coordinates, access);
       const slot = wrapCell(cell, index);
-      if (data.kind === 'matrix') {
-        slot.style.gridRowStart = rowTracks.indexOf(element.coordinates[0]) * 2 + 2;
-        slot.style.gridColumn = columnTracks.indexOf(element.coordinates[1]) + 2;
-        if (matches) addIndexBadges(cell, matrixMarkers);
-      }
+      if (place) place(slot, element.coordinates);
       rendered.push({
         element,
         cell,
@@ -589,7 +547,6 @@ export function createData({
         fold.setAttribute('aria-expanded', String(expanded));
         if (array && rendered[start].cell.dataset.rangeState) fold.dataset.rangeState = rendered[start].cell.dataset.rangeState;
         const index = node('span', `[${first}…${last}]`, 'element-index');
-        if (!array) fold.append(index);
         fold.append(node('span', '⋯', 'fold-symbol'));
         fold.addEventListener('click', () => {
           settings.expandedRuns = expanded ? settings.expandedRuns.filter(key => key !== runKey) : [...settings.expandedRuns, runKey];
@@ -607,7 +564,11 @@ export function createData({
     scroll.append(grid);
     content.append(scroll);
     if (indexedSequence) drawMarkers(card, variable, indexPositions, offset => changeWindow(variable.id, { offset, limit: data.limit }, { locate: true }));
-    if (!data.elements.length) content.append(node('p', data.state === 'ok' ? '当前容器为空。' : data.note || '无法可靠读取元素。', 'empty'));
+    if (numericGrid) {
+      summary.append(output);
+      inspectGrid(grid, variable, output, settings, state.snapshot);
+    }
+    if (!data.elements.length && !data.rowLengths?.length) content.append(node('p', data.state === 'ok' ? '当前容器为空。' : data.note || '无法可靠读取元素。', 'empty'));
     return card;
   }
   function resetScroll(variableId) {
@@ -646,7 +607,7 @@ export function createData({
         data.offset = rowOffset * width + columnOffset;
         data.limit = rows * columns;
         for (let row = rowOffset; row < Math.min(height, rowOffset + rows); row++) {
-          for (let column = columnOffset; column < Math.min(width, columnOffset + columns); column++) {
+          for (let column = columnOffset; column < Math.min(data.rowLengths ? data.rowLengths[row] ?? 0 : width, columnOffset + columns); column++) {
             append(row * width + column, [row + rowBase, column + columnBase]);
           }
         }

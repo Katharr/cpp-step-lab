@@ -1,0 +1,115 @@
+/* 数字网格。坐标和标记共用独立轴，读写边框留在数值格内。 */
+.number-grid {
+  --gutter: 96px;
+  --rail: color-mix(in srgb, var(--muted) 82%, var(--text));
+  min-width: 0;
+  gap: 0;
+  padding: 2px 8px 2px 0;
+  isolation: isolate;
+}
+.number-grid.array-strip {
+  position: relative;
+  grid-auto-columns: minmax(52px, max-content);
+  grid-template-rows: 35px 23px 24px;
+  padding-left: var(--gutter);
+}
+.number-grid.array-strip::before, .number-grid .grid-name {
+  font: 700 18px/35px var(--font-mono);
+  color: var(--text);
+  text-align: right;
+  padding-right: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.number-grid.array-strip::before {
+  content: attr(data-name);
+  position: absolute;
+  width: var(--gutter);
+  left: 0;
+  top: 2px;
+}
+.number-grid .array-slot > .element {
+  grid-row: 1;
+  grid-template-rows: 33px;
+  margin: 0.5px;
+  border-radius: 0;
+  outline: 0;
+  cursor: pointer;
+  align-content: center;
+  justify-items: center;
+}
+.number-grid .array-slot > .element:not([data-access]) {
+  border-color: transparent;
+  background: transparent;
+}
+.number-grid .array-slot > .element:focus-visible,
+.number-grid .array-slot > .element.inspecting { outline: none; }
+.number-grid .array-slot > .element:not(.unknown) .element-value {
+  font-size: 21px;
+  line-height: 29px;
+}
+.number-grid .array-slot .element-value { position: relative; padding: 0 5px; }
+.number-grid .inspecting .element-value::after, .number-grid .element:focus-visible .element-value::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(32px, 90%);
+  height: 2px;
+  background: currentColor;
+}
+.number-grid .array-slot > .element[data-range-state='outside']:not([data-access]) {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.number-grid .element[data-range-state='outside']:not([data-access],.unknown) .element-value { color: var(--muted); }
+.number-grid .array-index-tab { grid-row: 2; }
+.number-grid .array-slot > .index-pointer { grid-row: 3; }
+.number-grid .array-slot:has(> .element:not([data-access])) + .array-slot > .element:not([data-access])::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 7px;
+  height: 19px;
+  border-left: 1px solid var(--border);
+}
+.number-grid.array-strip .array-slot:first-child, .number-grid.array-strip .array-slot:last-child { position: relative; }
+.number-grid.array-strip .array-slot:first-child::before,
+.number-grid.array-strip .array-slot:last-child::after, .matrix-bracket::before, .matrix-bracket::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  height: 35px;
+  width: 6px;
+  box-sizing: border-box;
+  border-block: 2px solid var(--rail);
+  pointer-events: none;
+}
+.number-grid.array-strip .array-slot:first-child::before, .matrix-bracket::before { left: -7px; border-left: 2px solid var(--rail); }
+.number-grid.array-strip .array-slot:last-child::after, .matrix-bracket::after { right: -7px; border-right: 2px solid var(--rail); }
+.matrix-bracket { position: relative; grid-area: 2 / 2 / -1 / -1; pointer-events: none; }
+.matrix-bracket::before, .matrix-bracket::after { height: 100%; }
+.number-grid.matrix-grid .array-slot { grid-template-rows: 35px; }
+.number-grid .alternate { background: var(--surface-2); }
+.number-grid .grid-axis, .number-grid .grid-name, .matrix-note {
+  position: sticky;
+  background: var(--surface);
+  z-index: 5;
+  font: 14px/23px var(--font-mono);
+  color: var(--muted);
+}
+.number-grid .grid-axis[data-axis='1'] { top: 0; flex-direction: column; justify-content: end; }
+.number-grid .grid-axis[data-axis='0'] { left: 0; justify-content: end; margin-right: 8px; }
+.number-grid .grid-name { left: 0; top: 0; z-index: 6; font-weight: 700; font-size: 18px; line-height: 46px; color: var(--text); }
+.matrix-note { left: var(--gutter); width: max-content; font: 13px/35px var(--font-body); padding-inline: 7px; z-index: 1; }
+.axis-label { padding-inline: 4px; min-width: 38px; text-align: center; }
+.number-grid .axis-label.axis-active, .number-grid .array-index-tab > .element-index.axis-active {
+  background: color-mix(in srgb, var(--region-data) 18%, var(--surface));
+  color: var(--text);
+  font-weight: bold;
+}
+.grid-inspect { float: right; font: 600 14px/21px var(--font-mono); color: var(--text); white-space: nowrap; }
+.structure-scroll:has(.number-grid) { scroll-padding: 48px 8px 0 97px; }
+@media (max-width: 650px) { .number-grid { --gutter: 89px; } }
