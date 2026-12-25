@@ -52,6 +52,16 @@ export function matrixLayout(grid, variable) {
   }
   if (rows.length && columns.length) {
     const bracket = node('div', undefined, 'matrix-bracket');
+    if (rowLengths?.some(length => length !== shape[1])) {
+      bracket.classList.add('ragged');
+      for (const [i, row] of rows.entries()) {
+        const last = columns.findLastIndex(c => c < rowLengths[row]);
+        if (last < 0) continue;
+        const end = node('div', undefined, 'matrix-bracket row-end');
+        end.style.gridArea = `${i + 2} / ${last + 2}`;
+        grid.append(end);
+      }
+    }
     grid.append(bracket);
   }
   return (slot, [row, column]) => {

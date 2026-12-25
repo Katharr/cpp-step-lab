@@ -24,6 +24,7 @@
 }
 .number-grid.array-strip::before {
   content: attr(data-name);
+  box-sizing: border-box;
   position: absolute;
   width: var(--gutter);
   left: 0;
@@ -99,6 +100,7 @@
 .number-grid.array-strip .array-slot:last-child::after, .matrix-bracket::after { right: -7px; border-right: 2px solid var(--rail); }
 .matrix-bracket { position: relative; grid-area: 2 / 2 / -1 / -1; pointer-events: none; }
 .matrix-bracket::before, .matrix-bracket::after { height: 100%; }
+.matrix-bracket.ragged::after, .matrix-bracket.row-end::before { content: none; }
 .number-grid.matrix-grid .array-slot { grid-template-rows: 35px; }
 .number-grid .alternate { background: var(--surface-2); }
 .number-grid .grid-axis, .number-grid .grid-name, .matrix-note {
