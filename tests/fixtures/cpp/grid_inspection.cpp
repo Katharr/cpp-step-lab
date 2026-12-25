@@ -5,5 +5,10 @@ int main() {
     a[i][j] = a[i][j];
     a[1].resize(251);
     a[1].resize(1);
+    std::vector<int> b(50); // b：同值序列
+    int k = 25; // k：待定位的下标
+    b[26] = 0;
+    b.resize(1);
+    b.resize(50);
     return 0;
 }

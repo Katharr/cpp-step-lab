@@ -22,6 +22,7 @@ export function createData({
         state.dataSettings.set(variable.id, {
           ...structuredClone(preset),
           indexOpen: false,
+          locatedStep: null,
           axes,
           scrollLeft: 0,
           scrollTop: 0
@@ -144,7 +145,26 @@ export function createData({
     const written = new Map(views.filter(variable => variable.data.kind !== 'string' && !state.dataSettings.get(variable.id)?.validRange)
       .map(variable => [variable.id, new Set()]));
     if (!written.size) return written;
+    const priorShapes = new Map();
     const collect = snapshot => {
+      // resize 缩短后原元素已销毁，再长到同一坐标时不能继承旧写入。
+      for (const {id, data} of snapshot.variables || []) {
+        const positions = written.get(id);
+        if (!positions || data?.state !== 'ok' || (data.kind !== 'vector' && !data.rowLengths)) continue;
+        const prior = priorShapes.get(id);
+        priorShapes.set(id, data);
+        if (!positions.size || !prior) continue;
+        const shrunk = data.rowLengths
+          ? prior.rowLengths?.some((length, row) => length > (data.rowLengths[row] ?? 0))
+          : prior.total > data.total;
+        if (!shrunk) continue;
+        for (const key of positions) {
+          const [row, column] = key.split(',').map(Number);
+          if (data.rowLengths ? row >= data.shape[0] || column >= (data.rowLengths[row] ?? 0) : row >= data.total) {
+            positions.delete(key);
+          }
+        }
+      }
       for (const { variableId, coordinates } of snapshot.arrayAccess?.writes || []) {
         written.get(variableId)?.add(coordinates.join(','));
       }
@@ -499,7 +519,9 @@ export function createData({
       cell.dataset.valueState = actions.valueState(element);
       const sequenceMarkers = indexPositions.filter(item => (item.shown || item.id === settings.follow?.id) && item.position === String(element.coordinates[0]));
       const matches = model ? sequenceMarkers.length > 0 : !outside && values[0] === BigInt(element.coordinates[0]);
-      if (sequenceMarkers.length) cell.dataset.indexProtected = 'true';
+      if (sequenceMarkers.length || (settings.locatedStep === state.snapshot.step && settings.locatedKey === cell.dataset.coordinates)) {
+        cell.dataset.indexProtected = 'true';
+      }
       if (matches) {
         cell.classList.add('indexed');
         marked = true;
@@ -604,6 +626,9 @@ export function createData({
     if (!data.elements.length && !data.rowLengths?.length) content.append(node('p', data.state === 'ok' ? '当前容器为空。' : data.note || '无法可靠读取元素。', 'empty'));
     return card;
   }
+  function findDataCard(variableId) {
+    return [...$('data-views').querySelectorAll('.data-card')].find(item => item.dataset.variableId === variableId);
+  }
   async function locateAccess(variableId, key) {
     const data = state.snapshot.variables.find(item => item.id === variableId).data;
     const coordinates = key.split(',').map(Number);
@@ -619,12 +644,19 @@ export function createData({
         await changeWindow(variableId, {offset: Math.floor(index / data.limit) * data.limit, limit: data.limit});
       }
     }
-    const card = [...$('data-views').querySelectorAll('.data-card')].find(item => item.dataset.variableId === variableId);
+    const card = findDataCard(variableId);
     if (card) CellAccess.revealCells(card, [card.querySelector(`[data-coordinates="${key}"]`)]);
   }
   async function locatePosition(variableId, axis, offset) {
     const data = state.snapshot.variables.find(item => item.id === variableId).data;
     const window = data.matrixWindow;
+    const value = offset + data.lowerBounds[axis];
+    if (!window && !findDataCard(variableId)?.querySelector(`[data-coordinates="${value}"]`)) {
+      const settings = state.dataSettings.get(variableId);
+      settings.locatedStep = state.snapshot.step;
+      settings.locatedKey = String(value);
+      if (offset >= data.offset && offset < data.offset + data.limit) renderData();
+    }
     if (window) {
       const field = axis ? 'columnOffset' : 'rowOffset';
       const size = axis ? window.columns : window.rows;
@@ -634,14 +666,13 @@ export function createData({
     } else if (offset < data.offset || offset >= data.offset + data.limit) {
       await changeWindow(variableId, {offset, limit: data.limit});
     }
-    const card = [...$('data-views').querySelectorAll('.data-card')].find(item => item.dataset.variableId === variableId);
-    const value = offset + data.lowerBounds[axis];
+    const card = findDataCard(variableId);
     if (card) CellAccess.revealCells(card, [], {axis, position: value});
   }
   function resetScroll(variableId) {
     const settings = state.dataSettings.get(variableId);
     if (settings) settings.scrollLeft = settings.scrollTop = 0;
-    const card = [...$('data-views').querySelectorAll('.data-card')].find(item => item.dataset.variableId === variableId);
+    const card = findDataCard(variableId);
     const scroll = card?.querySelector('.structure-scroll');
     if (scroll) scroll.scrollLeft = scroll.scrollTop = 0;
   }
