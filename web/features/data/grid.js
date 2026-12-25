@@ -90,7 +90,11 @@ export function inspectGrid(grid, variable, output, settings, snapshot) {
       if (event.pointerType !== 'touch') { hovered = cell; show(); }
     });
     cell.addEventListener('pointerleave', () => { hovered = null; show(); });
-    cell.addEventListener('focus', () => { focused = cell; show(); });
+    cell.addEventListener('focus', () => {
+      if (cell.matches(':focus-visible')) hovered = null;
+      focused = cell;
+      show();
+    });
     cell.addEventListener('blur', () => { focused = null; show(); });
     cell.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); cell.click(); }
