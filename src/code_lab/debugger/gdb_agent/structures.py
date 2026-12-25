@@ -38,6 +38,48 @@ def matrix_page(shape, budget):
             "rows": height, "columns": min(columns, budget // height)}
 
 
+def vector_matrix(view, start, height, inner, window):
+    """行向量的缓冲区互相独立。只读取行头和矩形窗口中的数值。"""
+    scalar = inner.template_argument(0).strip_typedefs()
+    view.update(kind="matrix", shape=[0, 0], lowerBounds=[0, 0], rowLengths=[])
+    if scalar.code not in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_FLT, gdb.TYPE_CODE_CHAR):
+        raise gdb.error("仅展开数值型二维 vector")
+    # 每个暂停点都需要保存行长。未构造时的随机指针不能触发无界遍历。
+    if not 0 <= height <= 10000:
+        raise gdb.error("二维 vector 行数异常或超过 10000 行")
+    lengths, bases, pointers = [], [], {}
+    for row in range(height):
+        length = base = None
+        try:
+            impl = (start + row).dereference()["_M_impl"]
+            pointer = impl["_M_start"]
+            count = int(impl["_M_finish"] - pointer)
+            capacity = int(impl["_M_end_of_storage"] - pointer)
+            if 0 <= count <= capacity <= (2 ** 53 - 1) // max(1, height) and (not count or int(pointer)):
+                base = str(int(pointer)) if count else None
+                length = count
+                pointers[row] = pointer
+        except (gdb.error, RuntimeError, ValueError):
+            pass
+        lengths.append(length)
+        bases.append(base)
+    width = max((length or 0 for length in lengths), default=0)
+    total = sum(length or 0 for length in lengths)
+    rectangle = dict(window.get("matrixWindow") or matrix_page([max(1, height), max(1, width)], view["limit"]))
+    row = rectangle["rowOffset"] = min(rectangle["rowOffset"], max(0, height - 1))
+    column = rectangle["columnOffset"] = min(rectangle["columnOffset"], max(0, width - 1))
+    view.update(shape=[height, width], rowLengths=lengths, rowBases=bases, elementSize=int(scalar.sizeof),
+                matrixWindow=rectangle, offset=row * width + column, total=total,
+                limit=rectangle["rows"] * rectangle["columns"])
+    if None in lengths:
+        view["note"] = "部分行长未知，仅统计已确认的元素"
+    for r in range(row, min(height, row + rectangle["rows"])):
+        for c in range(column, min(lengths[r] or 0, column + rectangle["columns"])):
+            view["elements"].append(element((pointers[r] + c).dereference(), r * width + c, [r, c]))
+    view["hidden"] = total - len(view["elements"])
+    return view
+
+
 def describe(value, window):
     """按真实坐标读取有界窗口，元素保留行优先的线性下标。"""
     kind = value.type.strip_typedefs()
@@ -79,6 +121,9 @@ def describe(value, window):
             start = value["_M_impl"]["_M_start"]
             finish = value["_M_impl"]["_M_finish"]
             total = int(finish - start)
+            inner = kind.template_argument(0).strip_typedefs()
+            if str(inner).startswith(("std::vector<", "std::__debug::vector<")):
+                return vector_matrix(view, start, total, inner, window)
             view["shape"], view["lowerBounds"] = [total], [0]
 
             def read(index):

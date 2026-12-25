@@ -152,6 +152,14 @@
         "deltaEnd"
       ]
     },
+    "indexAxes": {
+      "description": "按容器身份和维度排列的下标身份列表，一维只有一轴，二维先行后列。",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array", "minItems": 1, "maxItems": 2,
+        "items": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+      }
+    },
     "indexAssociations": {
       "description": "当前调用帧所在循环或语句内直接使用的下标身份，不沿赋值传播；每个暂停点独立保存。",
       "type": "object",
@@ -363,6 +371,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 200
+        },
+        "rowLengths": {
+          "description": "二维数值 vector 的真实行长，0 表示空行，null 表示未知。shape 的列数为最大已知行长。",
+          "type": "array",
+          "items": { "type": ["integer", "null"], "minimum": 0 }
         },
         "matrixWindow": {
           "description": "二维矩形窗口。起点为相对各轴下界的偏移。行列数保留窗口尺寸，乘积最多为 200。实际读取范围遇数组边缘时裁剪。",

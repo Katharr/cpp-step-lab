@@ -13,6 +13,7 @@ def normalize_data(item, old):
     if not data:
         return
     item["dataKey"] = item["rawId"]
+    data.pop("rowBases", None)
     old_data = (old or {}).get("data") or {}
     before = {tuple(element["coordinates"]): element
               for element in old_data.get("elements", [])}
@@ -29,11 +30,19 @@ def normalize_data(item, old):
         # 旧窗口未读取不等于旧元素不存在；仅用已确认的旧长度判断新增。
         element["added"] = bool(comparable_length and element["state"] == "ok"
                                 and old_data["total"] <= element["index"] < data["total"])
+        if ("rowLengths" in data and "rowLengths" in old_data and old["state"] == item["state"] == "ok"
+                and old_data["state"] == data["state"] == element["state"] == "ok"):
+            row, column = element["coordinates"]
+            lengths = old_data["rowLengths"]
+            element["added"] = row >= len(lengths) or (lengths[row] is not None and column >= lengths[row])
         element["changed"] = bool(prior and prior["state"] == element["state"] == "ok"
                                   and prior["value"] != element["value"])
         element["previousValue"] = prior["value"] if element["changed"] else None
     if item["state"] != "ok":
         data.update(state=item["state"], note=item["note"])
+        if "rowLengths" in data:
+            data.update(shape=[0, 0], rowLengths=[], total=0, offset=0, hidden=0, elements=[])
+            data.pop("matrixWindow", None)
         if data["kind"] in ("vector", "string"):
             # 类对象未确认构造完成时，长度/容量也可能来自未初始化栈槽。
             data.update(shape=[], lowerBounds=[], total=0, offset=0, hidden=0, elements=[])

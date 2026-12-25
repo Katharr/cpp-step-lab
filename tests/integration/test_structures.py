@@ -31,6 +31,80 @@ int main() {
         refreshed = session.window(session.run_id, a, matrix_window=dict(rowOffset=1, columnOffset=1, rows=2, columns=2))
         self.assertEqual(refreshed['indexAxes'], current['indexAxes'])
 
+    def test_ragged_vector_windows_preserve_real_rows_and_history(self):
+        session = self.start("""#include <vector>
+int main() {
+    std::vector<std::vector<int>> a = {{4, 0, 7}, {8}, {}}; // a：不等长的表
+    int i = 1, j = 2; // i：行号，j：列号
+    a[i].resize(301);
+    a[i][j] = a[0][j];
+    a[i].resize(1);
+    a.clear();
+    return 0;
+}
+""", standard="c++11")
+        first = self.until(session, 'resize(301)')
+        a = variable(first, 'a')
+        data = a['data']
+        self.assertEqual(data['kind'], 'matrix')
+        self.assertEqual(data['rowLengths'], [3, 1, 0])
+        self.assertEqual((data['shape'], data['total']), ([3, 3], 4))
+        self.assertEqual([e['value'] for e in data['elements']], ['4', '0', '7', '8'])
+        grown = self.until(session, 'a[i][j] =')
+        data = variable(grown, 'a')['data']
+        self.assertEqual(data['rowLengths'], [3, 301, 0])
+        self.assertLessEqual(len(data['elements']), 50)
+        self.assertTrue(next(e for e in data['elements'] if e['coordinates'] == [1, 2])['added'])
+        self.assertEqual(grown['indexAxes'][a['id']], [[variable(grown, x)['id']] for x in 'ij'])
+        window = dict(rowOffset=1, columnOffset=101, rows=1, columns=200)
+        with self.assertRaises(ValueError):
+            session.window(session.run_id, a['id'], matrix_window={**window, 'columns': 201})
+        refreshed = session.window(session.run_id, a['id'], matrix_window=window)
+        self.assertEqual(refreshed['step'], grown['step'])
+        self.assertEqual(len(variable(refreshed, 'a')['data']['elements']), 200)
+        copied = self.until(session, 'resize(1)')
+        self.assertEqual(copied['arrayAccess']['writes'], [{'variableId': a['id'], 'coordinates': [1, 2]}])
+        self.assertEqual(copied['arrayAccess']['reads'], [{'variableId': a['id'], 'coordinates': [0, 2]}])
+        short = self.until(session, 'a.clear')
+        self.assertEqual(variable(short, 'a')['data']['rowLengths'], [3, 1, 0])
+        self.assertEqual(variable(self.until(session, 'return 0'), 'a')['data']['shape'], [0, 0])
+        self.assertEqual(variable(session.history[grown['step']], 'a')['data']['rowLengths'], [3, 301, 0])
+
+    def test_matrix_same_value_copy_traversal_and_reference(self):
+        for declaration in ('int a[2][3] = {{4, 0, 7}, {1, 8, 8}};',
+                            'std::vector<std::vector<int>> a = {{4, 0, 7}, {1, 8, 8}};'):
+            with self.subTest(declaration=declaration):
+                session = self.start("""#include <vector>
+void f(int &x) { // x：要更新的元素
+    x = 9;
+}
+int main() {
+    """ + declaration + """ // a：按列求和的矩阵
+    int i = 1, j = 2; // i：行号，j：列号
+    int s = 0; // s：列和
+    a[i][j] = a[i][j-1];
+    j++;
+    j = 2;
+    for (i = 0; i < 2; i++) {
+        s += a[i][j];
+    }
+    f(a[1][2]);
+    return 0;
+}
+""")
+                current = self.until(session, 'j++')
+                a = variable(current, 'a')['id']
+                self.assertEqual(current['arrayAccess']['reads'], [{'variableId': a, 'coordinates': [1, 1]}])
+                self.assertEqual(current['arrayAccess']['writes'], [{'variableId': a, 'coordinates': [1, 2]}])
+                current = session.execute('next')
+                self.assertEqual(current['arrayAccess']['writes'] + current['arrayAccess']['reads'], [])
+                current = self.until(session, 'f(a')
+                self.assertEqual(variable(current, 's')['value'], '15')
+                current = self.until(session, 'return 0')
+                self.assertIn({'variableId': a, 'coordinates': [1, 2]}, current['arrayAccess']['writes'])
+                self.assertEqual(variable(current, 'a')['data']['elements'][-1]['value'], '9')
+                session.close()
+
     def test_binary_search_index_relationships_follow_real_snapshots(self):
         session = self.start((Path(__file__).parents[1] / 'fixtures/cpp/binary_indices.cpp').read_text(encoding='utf-8'))
         current = self.until(session, 'if (a[m]')

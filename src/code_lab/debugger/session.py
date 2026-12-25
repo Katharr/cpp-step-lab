@@ -318,6 +318,8 @@ class DebugSession:
                     raise ValueError("一次只能指定一种窗口")
                 window = self._matrix_window(item["data"], matrix_window)
             else:
+                if "rowLengths" in item["data"]:
+                    raise ValueError("二维 vector 请指定行列窗口")
                 if (type(offset) is not int or type(limit) is not int or
                         not 0 <= offset <= 2 ** 53 - 1 or not 1 <= limit <= WINDOW_MAX):
                     raise ValueError("窗口起点须为非负整数，大小须为 1–200")
@@ -337,6 +339,8 @@ class DebugSession:
             raise ValueError("二维窗口的起点和大小须为整数")
         row, column, rows, columns = (rectangle[key] for key in keys)
         height, width = data["shape"]
+        if "rowLengths" in data and height:
+            width = max(1, width)  # 全为空行时仍可翻行。
         if not (0 <= row < height and 0 <= column < width and
                 rows > 0 and columns > 0 and rows * columns <= WINDOW_MAX):
             raise ValueError("二维窗口起点须在数组内，行数与列数的乘积须为 1–200")

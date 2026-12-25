@@ -162,6 +162,8 @@ def collect_access(facts, previous, frames, motion, status, statement=None):
                 return []
             if any(not lower <= coordinate < lower + size for coordinate, lower, size in zip(coordinates, data["lowerBounds"], data["shape"])):
                 return []
+            if "rowLengths" in data and coordinates[1] >= (data["rowLengths"][coordinates[0]] or 0):
+                return []
             entries = []
             entry = (item["id"], tuple(coordinates))
             writing = not entered_call and target is not None and node.id == target.id

@@ -7,6 +7,32 @@ from code_lab.snapshots.source_facts import walk
 from code_lab.snapshots.access_trace import collect_access
 
 
+def storage_rows(data):
+    """返回各独立缓冲区的地址、元素数与行号，静态矩阵仍为一整块。"""
+    if "rowBases" in data:
+        for row, (base, length) in enumerate(zip(data["rowBases"], data["rowLengths"])):
+            if base and length:
+                yield int(base), length, row
+    elif data.get("storageBase") and data.get("elementSize"):
+        yield int(data["storageBase"]), data["total"], None
+
+
+def storage_coordinates(data, address):
+    if not address:
+        return None
+    for base, count, row in storage_rows(data):
+        index, remainder = divmod(int(address) - base, data["elementSize"])
+        if remainder or not 0 <= index < count:
+            continue
+        if row is not None:
+            return [row, index]
+        if len(data["shape"]) == 2:
+            r, c = divmod(index, data["shape"][1])
+            return [r + data["lowerBounds"][0], c + data["lowerBounds"][1]]
+        return [index + data["lowerBounds"][0]]
+    return None
+
+
 class ExecutionEvidence:
     def __init__(self, plan, builder, run_id):
         self.plan, self.builder, self.run_id = plan, builder, run_id
@@ -135,7 +161,14 @@ class ExecutionEvidence:
                 if not lower <= coordinate < lower + size:
                     return None
                 index = index * size + coordinate - lower
-            address = str(int(data["storageBase"]) + index * data["elementSize"])
+            if "rowBases" in data:
+                row, index = coordinates
+                if index >= (data["rowLengths"][row] or 0):
+                    return None
+                base = data["rowBases"][row]
+            else:
+                base = data["storageBase"]
+            address = str(int(base) + index * data["elementSize"])
             return item, coordinates, address
         except (ValueError, TypeError, KeyError, AttributeError):
             return None
@@ -172,11 +205,9 @@ class ExecutionEvidence:
                 if state == "unavailable":
                     for candidate in view["variables"]:
                         data = candidate.get("data") or {}
-                        if data.get("storageBase") and data.get("elementSize") and item.get("storageAddress"):
-                            offset = int(item["storageAddress"]) - int(data["storageBase"])
-                            if 0 <= offset < data["total"] * data["elementSize"] and offset % data["elementSize"] == 0:
-                                state = self.element_defaults.get(candidate["rawId"], "ok" if candidate["kind"] == "global" else "unavailable")
-                                break
+                        if storage_coordinates(data, item.get("storageAddress")) is not None:
+                            state = self.element_defaults.get(candidate["rawId"], "ok" if candidate["kind"] == "global" else "unavailable")
+                            break
             else:
                 state = "ok" if pending and index < len(arguments) and self._safe(arguments[index], pending["before"], pending["calls"]) else "unavailable"
             self._set(item, state)
@@ -205,9 +236,8 @@ class ExecutionEvidence:
                     if "&" not in item["type"]:
                         self.storage.pop(item.get("storageAddress"), None)
                     data = item.get("data") or {}
-                    if data.get("storageBase") and data.get("elementSize"):
-                        low = int(data["storageBase"])
-                        high = low + data["total"] * data["elementSize"]
+                    for low, count, _ in storage_rows(data):
+                        high = low + count * data["elementSize"]
                         self.storage = {address: state for address, state in self.storage.items() if address is None or not low <= int(address) < high}
         view = self._view(raw)
         key = (frame["key"], site_id)
@@ -317,13 +347,8 @@ class ExecutionEvidence:
                             address = int(item["storageAddress"])
                             for candidate in view["variables"]:
                                 data = candidate.get("data") or {}
-                                if not data.get("storageBase") or not data.get("elementSize"):
-                                    continue
-                                offset = address - int(data["storageBase"])
-                                if 0 <= offset < data["total"] * data["elementSize"] and offset % data["elementSize"] == 0:
-                                    index = offset // data["elementSize"]
-                                    coordinates = ([index // data["shape"][1] + data["lowerBounds"][0], index % data["shape"][1] + data["lowerBounds"][1]]
-                                                   if len(data["shape"]) == 2 else [index + data["lowerBounds"][0]])
+                                coordinates = storage_coordinates(data, address)
+                                if coordinates is not None:
                                     self._merge_access({"line": site["line"], "writes": [{"variableId": candidate["id"], "coordinates": coordinates}]})
                 elif left and left.type == "subscript_expression":
                     cell = self._cell(left, before)
