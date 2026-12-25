@@ -1,5 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "bounds": {
+      "type": "object",
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "type": "string", "maxLength": 64, "pattern": "^(?:-?[0-9]+|[A-Za-z_][A-Za-z_0-9]*)$" },
+        "end": { "type": "string", "maxLength": 64, "pattern": "^(?:-?[0-9]+|[A-Za-z_][A-Za-z_0-9]*)$" }
+      }
+    }
+  },
   "title": "代码实验台版本 1 课例",
   "type": "object",
   "properties": {
@@ -54,13 +64,26 @@
                   "type": "string"
                 }
               },
-              "validRange": {
-                "type": "object",
-                "required": ["start", "end"],
-                "properties": {
-                  "start": { "type": "string", "maxLength": 64, "pattern": "^(?:-?[0-9]+|[A-Za-z_][A-Za-z_0-9]*)$" },
-                  "end": { "type": "string", "maxLength": 64, "pattern": "^(?:-?[0-9]+|[A-Za-z_][A-Za-z_0-9]*)$" }
+              "axisModes": {
+                "type": "array", "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "fixed": {"type": "array", "items": {"type": "string"}},
+                    "hidden": {"type": "array", "items": {"type": "string"}}
+                  }
                 }
+              },
+              "follow": {
+                "type": ["object", "null"],
+                "required": ["axis", "id"],
+                "properties": {"axis": {"enum": [0, 1]}, "id": {"type": "string"}}
+              },
+              "validRange": {
+                "oneOf": [
+                  {"$ref": "#/$defs/bounds"},
+                  {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/bounds"}}
+                ]
               }
             }
           }

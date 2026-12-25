@@ -46,4 +46,4 @@
 
 结构见 `contracts/lesson.schema.json`。`version` 为 1，`code` 保存 C++，`input` 保存预置输入，`display` 保存标准、展示方式和布局等设置。新增可选展示设置应兼容旧课例。课例不包含真实身份信息、临时进程和执行历史。
 
-数组展示设置的 `manualIndices` 保存手动固定下标，`excludedIndices` 保存明确取消的下标；`axes` 是当次展示的有效选择。课例与重新运行保留前两项，并匹配新运行身份；旧课例只有 `axes` 时按显式选择兼容。
+`axisModes` 按维度存储 `fixed` 和 `hidden` 身份列表，`follow` 为单个目标（`axis`、`id`）或 null。`validRange` 一维为一对 `start/end`，二维为行列各一对的数组。读取旧课例时，一维仍兼容 `manualIndices`、`excludedIndices` 和 `axes`，二维把旧 `axes` 中的两个选择分别作为行、列固定项。
