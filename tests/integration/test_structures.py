@@ -10,6 +10,27 @@ from tests.integration.test_session import variable
 
 
 class StructureTests(unittest.TestCase):
+    def test_grid_axes_use_direct_subscripts_in_the_current_frame(self):
+        session = self.start("""#include <vector>
+int main() {
+    int a[3][3] = {}; // a：矩阵
+    std::vector<int> b(3); // b：列和
+    int i = 2, j = 1; // i：列号，j：行号
+    b[i] += a[j][i-1];
+    a[i][i] = 0;
+    return 0;
+}
+""")
+        current = self.until(session, 'b[i] +=')
+        a, b, i, j = (variable(current, name)['id'] for name in 'abij')
+        self.assertEqual(current['indexAxes'][a], [[j], [i]])
+        self.assertEqual(current['indexAssociations'][b], [i])
+        current = self.until(session, 'a[i][i]')
+        self.assertEqual(current['indexAxes'][a], [[i], [i]])
+        self.assertEqual(current['indexAssociations'][b], [])
+        refreshed = session.window(session.run_id, a, matrix_window=dict(rowOffset=1, columnOffset=1, rows=2, columns=2))
+        self.assertEqual(refreshed['indexAxes'], current['indexAxes'])
+
     def test_binary_search_index_relationships_follow_real_snapshots(self):
         session = self.start((Path(__file__).parents[1] / 'fixtures/cpp/binary_indices.cpp').read_text(encoding='utf-8'))
         current = self.until(session, 'if (a[m]')

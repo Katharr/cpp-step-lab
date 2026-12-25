@@ -120,25 +120,27 @@ class SnapshotBuilder:
         active_relationships = {frame["key"]: self.facts.index_relationships(frame.get("line"), raw.get("indexLocations", {}).get(frame["key"]))
                                 if frame.get("line") and frame.get("user", True) else {} for frame in frames}
         self.index_links = {}
+        snapshot["indexAxes"] = {}
         for item in variables:
             if not item.get("data") and item["id"] not in self.index_colors:
                 self.index_colors[item["id"]] = len(self.index_colors)
             if item["id"] in self.index_colors:
                 item["indexColor"] = self.index_colors[item["id"]]
-            if (item.get("data") or {}).get("kind") != "array":
+            kind = (item.get("data") or {}).get("kind")
+            if kind not in ("array", "vector", "matrix"):
                 continue
-            links = self.index_links.setdefault(item["id"], [])
-            for candidate in variables:
-                owner = candidate["frameKey"]
-                if candidate["kind"] == "global":
-                    owner = item["frameKey"] if item["kind"] != "global" else frames[0]["key"] if frames else None
-                relationships = active_relationships.get(owner, {})
-                related = relationships.get((item["declaration"], item["name"]), set())
-                if ((candidate["declaration"], candidate["name"]) in related
-                        and not candidate.get("data") and candidate["state"] != "out_of_scope"
-                        and (candidate["kind"] == "global" or candidate["frameKey"] == item["frameKey"] or item["kind"] == "global" and candidate["frame"] == 0)
-                        and candidate["id"] not in links):
-                    links.append(candidate["id"])
+            owner = item["frameKey"] if item["kind"] != "global" else frames[0]["key"] if frames else None
+            relationships = active_relationships.get(owner, {})
+            axes = []
+            for axis in range(2 if kind == "matrix" else 1):
+                related = relationships.get(((item["declaration"], item["name"]), axis), ())
+                axes.append([candidate["id"] for candidate in variables
+                             if (candidate["declaration"], candidate["name"]) in related
+                             and not candidate.get("data") and candidate["state"] != "out_of_scope"
+                             and (candidate["kind"] == "global" or candidate["frameKey"] == owner)])
+            snapshot["indexAxes"][item["id"]] = axes
+            if kind != "matrix":
+                self.index_links[item["id"]] = axes[0]
         snapshot["indexAssociations"] = deepcopy(self.index_links)
         snapshot["indexPreviousValues"] = {identity: item["value"] for identity, item in previous_vars.items()}
         snapshot["observations"] = {item["id"]: {','.join(map(str, element["coordinates"])): deepcopy(element)

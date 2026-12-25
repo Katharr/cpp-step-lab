@@ -111,6 +111,10 @@ class SourceFacts:
             if node.type == "subscript_expression":
                 base = node.child_by_field_name("argument")
                 indices = node.child_by_field_name("indices")
+                axis = 0
+                while base is not None and base.type == "subscript_expression":
+                    axis += 1
+                    base = base.child_by_field_name("argument")
                 if base is None or base.type != "identifier" or indices is None:
                     continue
                 array = resolve(base)
@@ -127,7 +131,7 @@ class SourceFacts:
                     active = (region.start_byte <= offset < region.end_byte if offset is not None else
                               line is None or region.start_point.row + 1 <= line <= region.end_point.row + 1)
                     if active:
-                        direct.setdefault(array, set()).update(resolve(part) for part in walk(indices) if part.type == "identifier")
+                        direct.setdefault((array, axis), set()).update(resolve(part) for part in walk(indices) if part.type == "identifier")
         for seeds in direct.values():
             seeds.discard(None)
         self.index_cache[key] = direct
